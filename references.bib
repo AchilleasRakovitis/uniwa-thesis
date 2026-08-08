@@ -1,0 +1,142 @@
+@online{chetlur2014cudnn,
+  title = {{{cuDNN}}: {{Efficient Primitives}} for {{Deep Learning}}},
+  shorttitle = {{{cuDNN}}},
+  author = {Chetlur, Sharan and Woolley, Cliff and Vandermersch, Philippe and Cohen, Jonathan and Tran, John and Catanzaro, Bryan and Shelhamer, Evan},
+  date = {2014-12-18},
+  eprint = {1410.0759},
+  eprinttype = {arXiv},
+  eprintclass = {cs.NE},
+  doi = {10.48550/arXiv.1410.0759},
+  url = {http://arxiv.org/abs/1410.0759},
+  urldate = {2026-07-29},
+  abstract = {We present a library of efficient implementations of deep learning primitives. Deep learning workloads are computationally intensive, and optimizing their kernels is difficult and time-consuming. As parallel architectures evolve, kernels must be reoptimized, which makes maintaining codebases difficult over time. Similar issues have long been addressed in the HPC community by libraries such as the Basic Linear Algebra Subroutines (BLAS). However, there is no analogous library for deep learning. Without such a library, researchers implementing deep learning workloads on parallel processors must create and optimize their own implementations of the main computational kernels, and this work must be repeated as new parallel processors emerge. To address this problem, we have created a library similar in intent to BLAS, with optimized routines for deep learning workloads. Our implementation contains routines for GPUs, although similarly to the BLAS library, these routines could be implemented for other platforms. The library is easy to integrate into existing frameworks, and provides optimized performance and memory usage. For example, integrating cuDNN into Caffe, a popular framework for convolutional networks, improves performance by 36\% on a standard model while also reducing memory consumption.},
+  pubstate = {prepublished},
+  keywords = {Computer Science - Machine Learning,Computer Science - Mathematical Software,Computer Science - Neural and Evolutionary Computing},
+  file = {/home/user/Zotero/storage/K56YGQNT/Chetlur et al. - 2014 - cuDNN Efficient Primitives for Deep Learning.pdf;/home/user/Zotero/storage/QM5X63BJ/1410.html}
+}
+
+@online{he2015delving,
+  title = {Delving {{Deep}} into {{Rectifiers}}: {{Surpassing Human-Level Performance}} on {{ImageNet Classification}}},
+  shorttitle = {Delving {{Deep}} into {{Rectifiers}}},
+  author = {He, Kaiming and Zhang, Xiangyu and Ren, Shaoqing and Sun, Jian},
+  date = {2015-02-06},
+  eprint = {1502.01852},
+  eprinttype = {arXiv},
+  eprintclass = {cs.CV},
+  doi = {10.48550/arXiv.1502.01852},
+  url = {http://arxiv.org/abs/1502.01852},
+  urldate = {2026-07-29},
+  abstract = {Rectified activation units (rectifiers) are essential for state-of-the-art neural networks. In this work, we study rectifier neural networks for image classification from two aspects. First, we propose a Parametric Rectified Linear Unit (PReLU) that generalizes the traditional rectified unit. PReLU improves model fitting with nearly zero extra computational cost and little overfitting risk. Second, we derive a robust initialization method that particularly considers the rectifier nonlinearities. This method enables us to train extremely deep rectified models directly from scratch and to investigate deeper or wider network architectures. Based on our PReLU networks (PReLU-nets), we achieve 4.94\% top-5 test error on the ImageNet 2012 classification dataset. This is a 26\% relative improvement over the ILSVRC 2014 winner (GoogLeNet, 6.66\%). To our knowledge, our result is the first to surpass human-level performance (5.1\%, Russakovsky et al.) on this visual recognition challenge.},
+  pubstate = {prepublished},
+  keywords = {Computer Science - Artificial Intelligence,Computer Science - Computer Vision and Pattern Recognition,Computer Science - Machine Learning},
+  file = {/home/user/Zotero/storage/5YXPC6JX/He et al. - 2015 - Delving Deep into Rectifiers Surpassing Human-Level Performance on ImageNet Classification.pdf;/home/user/Zotero/storage/KNZ7HBC6/1502.html}
+}
+
+@article{hubel1962receptive,
+  title = {Receptive Fields, Binocular Interaction and Functional Architecture in the Cat's Visual Cortex},
+  author = {Hubel, D. H. and Wiesel, T. N.},
+  date = {1962-01},
+  journaltitle = {The Journal of Physiology},
+  shortjournal = {The Journal of Physiology},
+  volume = {160},
+  number = {1},
+  pages = {106--154},
+  issn = {0022-3751, 1469-7793},
+  doi = {10.1113/jphysiol.1962.sp006837},
+  url = {https://physoc.onlinelibrary.wiley.com/doi/10.1113/jphysiol.1962.sp006837},
+  urldate = {2026-07-29},
+  langid = {english}
+}
+
+@article{lecun1998gradientbased,
+  title = {Gradient-Based Learning Applied to Document Recognition},
+  author = {Lecun, Y. and Bottou, L. and Bengio, Y. and Haffner, P.},
+  date = {1998-11},
+  journaltitle = {Proceedings of the IEEE},
+  shortjournal = {Proc. IEEE},
+  volume = {86},
+  number = {11},
+  pages = {2278--2324},
+  issn = {00189219},
+  doi = {10.1109/5.726791},
+  url = {http://ieeexplore.ieee.org/document/726791/},
+  urldate = {2026-07-29}
+}
+
+@online{mathieu2014fast,
+  title = {Fast {{Training}} of {{Convolutional Networks}} through {{FFTs}}},
+  author = {Mathieu, Michael and Henaff, Mikael and LeCun, Yann},
+  date = {2014-03-06},
+  eprint = {1312.5851},
+  eprinttype = {arXiv},
+  eprintclass = {cs.CV},
+  doi = {10.48550/arXiv.1312.5851},
+  url = {http://arxiv.org/abs/1312.5851},
+  urldate = {2026-07-29},
+  abstract = {Convolutional networks are one of the most widely employed architectures in computer vision and machine learning. In order to leverage their ability to learn complex functions, large amounts of data are required for training. Training a large convolutional network to produce state-of-the-art results can take weeks, even when using modern GPUs. Producing labels using a trained network can also be costly when dealing with web-scale datasets. In this work, we present a simple algorithm which accelerates training and inference by a significant factor, and can yield improvements of over an order of magnitude compared to existing state-of-the-art implementations. This is done by computing convolutions as pointwise products in the Fourier domain while reusing the same transformed feature map many times. The algorithm is implemented on a GPU architecture and addresses a number of related challenges.},
+  pubstate = {prepublished},
+  keywords = {Computer Science - Computer Vision and Pattern Recognition,Computer Science - Machine Learning,Computer Science - Neural and Evolutionary Computing},
+  file = {/home/user/Zotero/storage/7IXFG9K6/Mathieu et al. - 2014 - Fast Training of Convolutional Networks through FFTs.pdf;/home/user/Zotero/storage/NZTBJGEG/1312.html}
+}
+
+@article{rumelhart1986learning,
+  title = {Learning Representations by Back-Propagating Errors},
+  author = {Rumelhart, David E. and Hinton, Geoffrey E. and Williams, Ronald J.},
+  date = {1986-10},
+  journaltitle = {Nature},
+  shortjournal = {Nature},
+  volume = {323},
+  number = {6088},
+  pages = {533--536},
+  issn = {0028-0836, 1476-4687},
+  doi = {10.1038/323533a0},
+  url = {https://www.nature.com/articles/323533a0},
+  urldate = {2026-07-29},
+  langid = {english}
+}
+
+@online{simonyan2015very,
+  title = {Very {{Deep Convolutional Networks}} for {{Large-Scale Image Recognition}}},
+  author = {Simonyan, Karen and Zisserman, Andrew},
+  date = {2015-04-10},
+  eprint = {1409.1556},
+  eprinttype = {arXiv},
+  eprintclass = {cs.CV},
+  doi = {10.48550/arXiv.1409.1556},
+  url = {http://arxiv.org/abs/1409.1556},
+  urldate = {2026-07-29},
+  abstract = {In this work we investigate the effect of the convolutional network depth on its accuracy in the large-scale image recognition setting. Our main contribution is a thorough evaluation of networks of increasing depth using an architecture with very small (3x3) convolution filters, which shows that a significant improvement on the prior-art configurations can be achieved by pushing the depth to 16-19 weight layers. These findings were the basis of our ImageNet Challenge 2014 submission, where our team secured the first and the second places in the localisation and classification tracks respectively. We also show that our representations generalise well to other datasets, where they achieve state-of-the-art results. We have made our two best-performing ConvNet models publicly available to facilitate further research on the use of deep visual representations in computer vision.},
+  pubstate = {prepublished},
+  keywords = {Computer Science - Computer Vision and Pattern Recognition},
+  file = {/home/user/Zotero/storage/PF2X4N58/Simonyan and Zisserman - 2015 - Very Deep Convolutional Networks for Large-Scale Image Recognition.pdf;/home/user/Zotero/storage/9JBEWUUQ/1409.html}
+}
+
+@inproceedings{nair2010rectified,
+  title = {Rectified {{Linear Units Improve Restricted Boltzmann Machines}}},
+  booktitle = {Proceedings of the 27th {{International Conference}} on {{Machine Learning}} ({{ICML}})},
+  author = {Nair, Vinod and Hinton, Geoffrey E.},
+  date = {2010},
+  pages = {807--814}
+}
+
+@inproceedings{glorot2010understanding,
+  title = {Understanding the {{Difficulty}} of {{Training Deep Feedforward Neural Networks}}},
+  booktitle = {Proceedings of the 13th {{International Conference}} on {{Artificial Intelligence}} and {{Statistics}} ({{AISTATS}})},
+  author = {Glorot, Xavier and Bengio, Yoshua},
+  date = {2010},
+  pages = {249--256}
+}
+
+@report{krizhevsky2009learning,
+  title = {Learning {{Multiple Layers}} of {{Features}} from {{Tiny Images}}},
+  author = {Krizhevsky, Alex},
+  date = {2009},
+  institution = {University of Toronto}
+}
+
+@inproceedings{chellapilla2006high,
+  title = {High {{Performance Convolutional Neural Networks}} for {{Document Processing}}},
+  booktitle = {Tenth {{International Workshop}} on {{Frontiers}} in {{Handwriting Recognition}}},
+  author = {Chellapilla, Kumar and Puri, Sidd and Simard, Patrice},
+  date = {2006}
+}

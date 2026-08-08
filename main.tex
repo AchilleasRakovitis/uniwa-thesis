@@ -1,0 +1,172 @@
+% =====================================================================
+%  Διπλωματική Εργασία / Diploma Thesis
+%  Development and Evaluation of Convolutional Neural Networks on GPU
+%  with CUDA and cuDNN for Computer Vision Applications
+%
+%  University of West Attica -- Dept. of Informatics and Computer Eng.
+%  Compile with:  latexmk -pdf main.tex
+% =====================================================================
+
+\documentclass[a4paper,11pt,oneside]{report}
+
+% ---------------------------------------------------------------------
+%  Encoding and languages
+%  babel: English is the main language, Greek is available on demand.
+%  \gr{...} inserts a short Greek phrase inside English text.
+% ---------------------------------------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[greek,english]{babel}
+\newcommand{\gr}[1]{\foreignlanguage{greek}{#1}}
+
+% ---------------------------------------------------------------------
+%  Font and spacing  (Οδηγίες: Times New Roman, 11pt, 1.5 line spacing)
+% ---------------------------------------------------------------------
+\usepackage{mathptmx}
+\usepackage{setspace}
+\onehalfspacing
+
+% ---------------------------------------------------------------------
+%  Page layout
+%  (Οδηγίες: no blank lines between paragraphs -- use \parskip instead)
+% ---------------------------------------------------------------------
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\setlength{\parskip}{6pt}
+\setlength{\parindent}{1em}
+
+% ---------------------------------------------------------------------
+%  Header and footer
+% ---------------------------------------------------------------------
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\small\textit{Development and Evaluation of CNNs on GPU with CUDA and cuDNN}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+% ---------------------------------------------------------------------
+%  Mathematics
+% ---------------------------------------------------------------------
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta}
+
+% ---------------------------------------------------------------------
+%  Figures and tables
+%  graphicspath lets figures resolve whether compiled from here or from
+%  inside pages/ .
+% ---------------------------------------------------------------------
+\usepackage{graphicx}
+\graphicspath{{figures/}{../figures/}}
+\usepackage{booktabs}
+\usepackage[font=small,labelfont=bf,justification=centering]{caption}
+
+% ---------------------------------------------------------------------
+%  Numbering per chapter:  (2.1), Figure 2.1, Table 2.1
+% ---------------------------------------------------------------------
+\numberwithin{equation}{chapter}
+\numberwithin{figure}{chapter}
+\numberwithin{table}{chapter}
+
+% ---------------------------------------------------------------------
+%  Code listings  (styled properly when Chapter 7 needs them)
+% ---------------------------------------------------------------------
+\usepackage{xcolor}
+\usepackage{listings}
+\lstset{
+	basicstyle=\ttfamily\footnotesize,
+	keywordstyle=\color{blue!70!black},
+	commentstyle=\color{green!40!black},
+	stringstyle=\color{red!60!black},
+	numbers=left, numberstyle=\tiny\color{gray},
+	frame=single, breaklines=true, showstringspaces=false,
+	captionpos=b, extendedchars=true, tabsize=2
+}
+\lstdefinestyle{cuda}{
+	language=C++,
+	morekeywords={__global__,__device__,__host__,__shared__,__syncthreads,
+		threadIdx,blockIdx,blockDim,gridDim,cudaMalloc,cudaMemcpy,
+		cudnnHandle_t,cublasHandle_t,dim3}
+}
+
+% ---------------------------------------------------------------------
+%  Heading styles
+%  (Οδηγίες: chapters 14pt bold, sections 12pt bold, subsections 11pt)
+% ---------------------------------------------------------------------
+\usepackage{titlesec}
+\titleformat{\chapter}[hang]
+{\normalfont\fontsize{14}{16}\bfseries}{\thechapter}{1em}{}
+\titlespacing{\chapter}{0pt}{12pt}{12pt}
+\titleformat{\section}[hang]
+{\normalfont\fontsize{12}{14}\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}[hang]
+{\normalfont\fontsize{11}{13}\bfseries}{\thesubsection}{1em}{}
+
+% ---------------------------------------------------------------------
+%  Alphabetical index of terms  (required by the Οδηγίες)
+%  Mark terms in the text with \index{term}. Needs makeindex to run --
+%  latexmk handles this automatically.
+% ---------------------------------------------------------------------
+\usepackage{makeidx}
+\makeindex
+
+% ---------------------------------------------------------------------
+%  Bibliography -- IEEE 2006 style, biber backend
+%  references.bib is auto-exported from Zotero (Better BibTeX).
+% ---------------------------------------------------------------------
+\usepackage[backend=biber,style=ieee,sorting=none]{biblatex}
+\addbibresource{references.bib}
+
+% ---------------------------------------------------------------------
+%  Cross-references -- these two MUST be loaded last, in this order.
+%  \Cref{fig:x} prints "Figure 2.1" automatically.
+% ---------------------------------------------------------------------
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\usepackage{float}
+
+% =====================================================================
+\begin{document}
+	
+	% =====================================================================
+	%  SECTION 1 -- FRONT MATTER          (roman page numbers: i, ii, iii)
+	% =====================================================================
+	\pagenumbering{roman}
+	
+	\input{pages/title_english}
+	\input{pages/title_greek}
+	\input{pages/declaration}
+	% \input{pages/dedication}          % optional
+	\input{pages/acknowledgements}
+	\input{pages/abstract_greek}
+	\input{pages/abstract_english}
+	
+	\tableofcontents
+	\listoffigures
+	\listoftables
+	
+	% =====================================================================
+	%  SECTION 2 -- MAIN CONTENT          (arabic page numbers: 1, 2, 3)
+	% =====================================================================
+	\clearpage
+	\pagenumbering{arabic}
+	
+	\input{pages/introduction}
+	\input{pages/background}
+	\input{pages/implementation}
+	\input{pages/results}
+	\input{pages/conclusions}
+	
+	% =====================================================================
+	%  SECTION 3 -- END MATTER
+	% =====================================================================
+	\printbibliography[heading=bibintoc,title={References}]
+	
+	\printindex
+	
+	\appendix
+	\input{pages/appendix_a}
+	
+\end{document}

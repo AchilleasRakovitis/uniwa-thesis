@@ -1,0 +1,250 @@
+\chapter{Convolutional Neural Networks}
+
+% ============================================================
+\section{Neural Network Fundamentals}
+
+% [WRITE: opening paragraph — what a neural network is at the highest
+%  level: a model that learns an input→output mapping from examples
+%  rather than hand-coded rules; built from many simple interconnected
+%  units ("neurons"); loosely brain-inspired but an abstraction, not a
+%  simulation.]
+Artificial Neural Networks are loosely inspired by how biological neurons connect and form networks, allowing us to train them mathematically. Artificial Neural Networks learn to map inputs to outputs through training on examples, not by following standard programming rules. With proper training, they can generalize to inputs they have never seen with an accuracy that depends on the network's design and architecture and the quality of its training.
+
+% [WRITE: motivation paragraph — why NNs matter: for tasks like image
+%  recognition the input→output rule is too complex to write by hand;
+%  NNs learn it from data instead. The shift from rule-based programming
+%  to learning from data; why this dominates modern computer vision.]
+This ability to learn from patterns is the primary reason why they have become the standard in most computer vision tasks. There is no standard way to write rules by hand to distinguish between a dog and a cat in a picture using raw pixels. The ability to discover patterns and learn them is why Artificial Neural Networks are used in image recognition tasks.
+
+% [WRITE: structure paragraph — organized in layers: input layer,
+%  hidden layer(s), output layer; each layer made of neurons; layers
+%  stacked so each transforms the previous representation; "deep" = many
+%  hidden layers; layered composition builds simple→complex features.
+%  You may forward-ref Hubel & Wiesel's hierarchy here or save it for
+%  the neuron hook — your choice.]
+An Artificial Neural Network is organized into multiple layers, each containing artificial neurons. The network consists of an input layer that receives input data, an output layer that produces prediction results, and one or more hidden layers. Each neuron computes a simple mathematical function on its inputs and produces an output that becomes the input of the next layer’s neuron. This architecture and the connectivity between layers and neurons are what enable the network to learn progressively from simple features to more complex ones.
+
+
+% [WRITE: 1–2 sentence pointer — the network learns by adjusting weights
+%  to reduce a loss, via backpropagation and gradient descent, detailed
+%  in Section~\ref{...} (training). Just name it here.]
+These networks learn patterns by adjusting their weights. Weights are adjusted by computing the error using a loss function, with the aim of reducing it. Weight values are updated and corrected using back-propagation \cite{rumelhart1986learning} and gradient descent.
+
+
+% [WRITE: one transition sentence — "The fundamental building block of
+%  such a network is the artificial neuron, described next." Sets up the
+%  subsection.]
+The fundamental building block of Artificial Neural Networks is the artificial neuron, described next in more detail.
+
+
+% ------------------------------------------------------------
+\subsection{The Artificial Neuron}
+
+% [WRITE: biological hook, 2–3 sentences — Hubel & Wiesel: cortical
+%  neurons have localized receptive fields, are orientation/feature
+%  selective, arranged simple→complex. \cite{hubel1962receptive}]
+Hubel and Wiesel, in their experiment \cite{hubel1962receptive}, found that each neuron has its own small region of the visual field to which it responds. This region is called the neuron’s receptive field. Moreover, each neuron responds differently to patterns like edges or bars, meaning that a neuron is tuned to a specific shape and orientation and ignores everything else. Also, a hierarchy of cells is observed, where simple cells are very strict about the shape's position and orientation, whereas more complex cells do not respond so strictly to geometric changes in the shape.
+
+% [WRITE: intro — the artificial neuron abstracts this unit; computes a
+%  weighted sum of inputs plus bias, then a nonlinearity.]
+The artificial neuron used in Neural Networks is only a mathematical abstraction of the biological neuron described above. The artificial neuron receives inputs and their corresponding weights, which represent how strongly each input influences the output, and calculates its output by summing the products of each input and its weight. Then, a bias value is added to the result $z$ before it is passed to a non-linear activation function $\varphi$ as shown in Equation~\ref{eq:neuron}.
+
+\begin{equation}
+	\label{eq:neuron}
+	z = \sum_{i=1}^{n} w_i x_i + b, \qquad y = \varphi(z)
+\end{equation}
+
+% [WRITE: define symbols — inputs x_i, learnable weights w_i, bias b,
+%  pre-activation z, activation phi, output y. Ref Equation~\ref{eq:neuron}.]
+where $x_1, \dots, x_n$ are the inputs to each neuron, $w_i$ is the weight of each input $x_i$, $b$ is the bias, $z$ is the pre-activation, $\varphi$ is the activation function, and $y$ is the neuron's final post-activation output. The general structure of an artificial neuron is shown in Figure~\ref{fig:neuron}
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		>={Stealth[round]},
+		node distance=1.2cm,
+		input/.style={circle, draw, minimum size=0.7cm, inner sep=0pt},
+		sum/.style={circle, draw, minimum size=1.1cm, inner sep=0pt},
+		act/.style={rectangle, draw, minimum height=1.1cm, minimum width=1cm},
+		outp/.style={circle, draw, minimum size=0.7cm, inner sep=0pt}
+		]
+		% input nodes
+		\node[input] (x1) at (0, 1.5) {$x_1$};
+		\node[input] (x2) at (0, 0.5) {$x_2$};
+		\node        (dots) at (0, -0.4) {$\vdots$};
+		\node[input] (xn) at (0, -1.3) {$x_n$};
+		
+		% summation node
+		\node[sum] (sum) at (3.5, 0.1) {$\sum$};
+		
+		% activation node
+		\node[act] (act) at (5.8, 0.1) {$\varphi$};
+		
+		% output node
+		\node[outp] (y) at (8, 0.1) {$y$};
+		
+		% bias
+		\node (bias) at (3.5, 2) {$b$};
+		
+		% arrows from inputs to sum, labelled with weights
+		\draw[->] (x1) -- node[above, sloped, font=\small] {$w_1$} (sum);
+		\draw[->] (x2) -- node[above, sloped, font=\small] {$w_2$} (sum);
+		\draw[->] (xn) -- node[below, sloped, font=\small] {$w_n$} (sum);
+		
+		% bias arrow
+		\draw[->] (bias) -- (sum);
+		
+		% sum to activation to output
+		\draw[->] (sum) -- node[above, font=\small] {$z$} (act);
+		\draw[->] (act) -- (y);
+	\end{tikzpicture}
+	\caption{Structure of an artificial neuron. Inputs $x_1, \dots, x_n$ are multiplied by their weights $w_1, \dots, w_n$ and summed together with the bias $b$ to form the pre-activation $z$, which is then passed through the activation function $\varphi$ to produce the output $y$.}
+	\label{fig:neuron}
+\end{figure}
+
+% [WRITE: weights paragraph — learnable parameters; sign/magnitude
+%  meaning; network's knowledge lives in weights; set by training.]
+Weights are random, usually small numbers that are assigned to each input at the start, and they are the learning parameters of the network. The value of each weight indicates the importance of the input it is attached to, and this value changing based on the error is the learning process of the network through back-propagation and gradient descent. The value of the weight is important for the neuron's behavior, meaning that a value near zero has a small effect on the output, and a large positive weight pushes the neuron’s output towards a high value, whereas a negative weight pushes it down.
+
+% [WRITE: weighted-sum-as-dot-product paragraph — measures similarity
+%  between input and learned template; fires when input matches its
+%  pattern; analogue of orientation-selective cells.]
+We can think of all the inputs and their weights to each neuron as two vectors, and the weighted sum as the dot product of these two vectors. This way, for each neuron, the weight vector represents a pattern, and the neuron responds based on how well the input matches that pattern. This behavior resembles the way biological neurons fire in response to specific patterns, such as edges, as discussed above.
+
+% [WRITE: bias paragraph — shifts pre-activation; -b is a threshold;
+%  without it the boundary is forced through the origin; b is learned.]
+The bias $b$ acts as a threshold for the neuron. The neuron becomes active when its pre-activation is positive, that is, when $z > 0$. Starting from this condition and moving the bias to the other side gives:
+
+\[
+\sum_{i=1}^{n} w_i x_i + b > 0 \quad\Longleftrightarrow\quad \sum_{i=1}^{n} w_i x_i > -b
+\]
+
+Now we can clearly see the right part of the inequality: the $-b$ fixed value acting as a threshold for the neuron and that for the neuron to fire the left part which is the evidence that changes with every change to the input needs to be higher than that threshold. The value of $b$ matters for the neuron's behavior, so if its value is positive and large, $-b$ becomes small, and the neuron fires easily. In contrast, if its value is large and negative, the neuron requires strong evidence to fire. Like the weights, the bias is learned through training, and initially it is assigned a value that needs to be adjusted accordingly.
+
+
+% [WRITE: activation/nonlinearity paragraph — THE key point: if phi were
+%  linear, stacked layers collapse to one linear map; nonlinearity makes
+%  depth meaningful and enables curved boundaries. Forward-ref activations.]
+The pre-activation output $z$ needs to be passed through a non-linear activation function $\varphi$ because without this activation each layer’s output is just a linear transformation and through many similar linear layers no depth and no real patterns can be learned. Stacking linear layers collapses into a single linear layer; real-world problems, even simpler ones like the XOR problem, are not linearly separable. So multiple non-linear layers are needed for the network to gain depth and complex pattern recognition. 
+
+	
+% [WRITE: closing — neuron as atomic building block; power comes from
+%  composing many into layers/depth. Sets up next subsection (layers).]
+An artificial neuron on its own is just a simple linear classifier, and the real power of neural networks comes through many neurons stacked into layers and then many layers stacked into a robust interconnected network. The next section will cover how neurons and layers are connected and organized into networks.
+
+% ------------------------------------------------------------
+\subsection{Layers and the Forward Pass}
+% [WRITE: intro — a single neuron is limited; neurons are organized
+%  into layers; neurons in the same layer share the same inputs but
+%  have their own weights and biases; the network is a stack of layers.]
+To form an artificial neural network, neurons are stacked into layers. All neurons in each layer receive the same inputs, but each has different weights and biases, enabling the network to learn and extract different patterns. Each layer’s output is the collection of all its neurons’ outputs that get passed as inputs into the next layer’s neurons.
+
+% [WRITE: layer types — input layer (raw data), hidden layers (the
+%  transformations), output layer (prediction). "Deep" = many hidden
+%  layers. Each layer's outputs are the next layer's inputs.]
+There are three types of layers. First is the input layer at the start, which takes raw data such as image pixels; then the hidden layers in the middle, which perform most of the transformation, each layer taking the previous layer’s output as input and producing the next layer's output. Deep learning means stacking many hidden layers. Lastly, the output layer, which produces the final predictions, for instance, class scores to classify.
+
+% [WRITE: fully-connected layer — in a dense/fully-connected layer each
+%  neuron connects to every output of the previous layer. Introduce the
+%  matrix-vector view: the whole layer computes W x + b at once.]
+For a layer to be considered dense or fully connected, every neuron needs to be connected to every output of the previous layer. This connection allows us to think of the weights as stored compactly in a matrix, and, given the inputs, the entire layer’s computation can be expressed as a single matrix operation. Each row of the weight matrix represents the weight vector of each neuron; the layer can compute all its pre-activations once as $W\mathbf{x} + \mathbf{b}$, as shown in Equation~\ref{eq:layer}.
+
+\begin{equation}
+	\label{eq:layer}
+	\mathbf{z} = W\mathbf{x} + \mathbf{b}, \qquad \mathbf{a} = \varphi(\mathbf{z})
+\end{equation}
+
+% [WRITE: define symbols — x is the input vector, W the weight matrix
+%  (one row per neuron), b the bias vector, z the pre-activations, phi
+%  applied element-wise, a the layer's output (activation) vector.
+%  Ref Equation~\ref{eq:layer}.]
+where $\mathbf{x}$ is the input vector to the layer, $W$ is the weight matrix (each row holding the weights of one neuron), $\mathbf{b}$ is the bias vector, $\mathbf{z}$ is the pre-activation vector, $\varphi$ is the activation function applied element-wise, and $\mathbf{a}$ is the output vector of the layer.
+
+% [WRITE: forward pass — data flows input → hidden → output, each layer
+%  feeding the next; this directional flow is the "forward pass"; the
+%  final layer produces the prediction. Optionally forward-ref that the
+%  reverse direction (backprop) adjusts the weights, covered later.]
+The process by which each input passes from the input layer to the output layer is called the forward pass. Data flows only in one forward direction and gets transformed by each hidden layer, producing a prediction vector at the output layer. Training means adjusting the weight and bias values in the reverse direction through back-propagation \cite{rumelhart1986learning, lecun1998gradientbased}, which will be covered later. An illustration of a fully-connected network is shown in Figure~\ref{fig:fcnetwork}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		>={Stealth[round]},
+		neuron/.style={circle, draw, minimum size=0.6cm, inner sep=0pt},
+		every node/.style={font=\small}
+		]
+		% layer x-positions and node counts
+		% input layer (3 neurons)
+		\foreach \i in {1,2,3}
+		\node[neuron] (I\i) at (0, {2 - \i}) {};
+		% hidden layer 1 (4 neurons)
+		\foreach \i in {1,2,3,4}
+		\node[neuron] (H\i) at (2.5, {2.5 - \i}) {};
+		% hidden layer 2 (4 neurons)
+		\foreach \i in {1,2,3,4}
+		\node[neuron] (J\i) at (5, {2.5 - \i}) {};
+		% output layer (2 neurons)
+		\foreach \i in {1,2}
+		\node[neuron] (O\i) at (7.5, {1.5 - \i}) {};
+		
+		% connections: input -> hidden1
+		\foreach \i in {1,2,3}
+		\foreach \j in {1,2,3,4}
+		\draw[->, gray] (I\i) -- (H\j);
+		% hidden1 -> hidden2
+		\foreach \i in {1,2,3,4}
+		\foreach \j in {1,2,3,4}
+		\draw[->, gray] (H\i) -- (J\j);
+		% hidden2 -> output
+		\foreach \i in {1,2,3,4}
+		\foreach \j in {1,2}
+		\draw[->, gray] (J\i) -- (O\j);
+		
+		% layer labels
+		\node[below=0.4cm] at (0, -1.5) {Input layer};
+		\node[below=0.4cm] at (2.5, -2) {Hidden layer 1};
+		\node[below=0.4cm] at (5, -2) {Hidden layer 2};
+		\node[below=0.4cm] at (7.5, -1) {Output layer};
+	\end{tikzpicture}
+	\caption{A fully-connected feedforward neural network. Each neuron in a layer is connected to every neuron in the next layer. Data flows from the input layer through the hidden layers to the output layer during the forward pass.}
+	\label{fig:fcnetwork}
+\end{figure}
+
+% ------------------------------------------------------------
+\subsection{Activation Functions}
+
+% [WRITE: intro — recap why nonlinearity is needed (brief, you argued
+%  it already), then say this subsection covers the common activation
+%  functions. The activation determines the neuron's output given z.]
+
+% [WRITE: sigmoid — squashes input to (0,1); historically common;
+%  formula; problem: saturates for large |z|, gradients vanish, slows
+%  training in deep nets.]
+
+\begin{equation}
+	\label{eq:sigmoid}
+	\sigma(z) = \frac{1}{1 + e^{-z}}
+\end{equation}
+
+% [WRITE: tanh — squashes to (-1,1); zero-centered (advantage over
+%  sigmoid); but still saturates and suffers vanishing gradients.]
+
+\begin{equation}
+	\label{eq:tanh}
+	\tanh(z) = \frac{e^{z} - e^{-z}}{e^{z} + e^{-z}}
+\end{equation}
+
+% [WRITE: ReLU — the modern default; outputs z if positive, else 0;
+%  cite \cite{nair2010rectified}. Advantages: no saturation for z>0 so
+%  gradients flow, cheap to compute, induces sparsity. Mention it is
+%  what your network uses. Brief note on "dying ReLU" / He init link
+%  \cite{he2015delving}.]
+
+\begin{equation}
+	\label{eq:relu}
+	\mathrm{ReLU}(z) = \max(0, z)
+\end{equation}
+
+% [WRITE: closing — ReLU (and variants) became the standard for deep
+%  CNNs because they train faster and avoid vanishing gradients;
+%  optional forward-ref to a figure comparing the three curves.]

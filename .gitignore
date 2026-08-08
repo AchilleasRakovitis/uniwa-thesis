@@ -1,0 +1,36 @@
+# ---- LaTeX build artifacts ----
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+
+# biblatex / biber
+*.bbl
+*.bcf
+*.blg
+*.run.xml
+
+# makeindex
+*.idx
+*.ilg
+*.ind
+
+# listings / misc
+*.lol
+*.nav
+*.snm
+*.vrb
+
+# TeXstudio
+*.bak
+*~
+
+# OS junk
+.DS_Store
+Thumbs.db
