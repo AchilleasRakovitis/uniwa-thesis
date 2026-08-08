@@ -216,34 +216,92 @@ The process by which each input passes from the input layer to the output layer 
 % [WRITE: intro — recap why nonlinearity is needed (brief, you argued
 %  it already), then say this subsection covers the common activation
 %  functions. The activation determines the neuron's output given z.]
+The need for the $z$ output to be passed through a non-linear activation has already been discussed. In this subsection, the most common activation functions are discussed along with their advantages and drawbacks. The activation function produces the final output for each neuron.
 
 % [WRITE: sigmoid — squashes input to (0,1); historically common;
 %  formula; problem: saturates for large |z|, gradients vanish, slows
 %  training in deep nets.]
+Sigmoid (Equation~\ref{eq:sigmoid}): Historically, this is the most commonly used activation function. It squashes any real input into the (0, 1) range, producing a probability-like output. Its drawback is that for large positive or negative $z$ values, the curve saturates to 0 or 1, producing near-zero slopes. This means that learning stalls, which is why the sigmoid is poor for deep networks.
 
 \begin{equation}
 	\label{eq:sigmoid}
 	\sigma(z) = \frac{1}{1 + e^{-z}}
 \end{equation}
 
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=8cm, height=5cm,
+			xlabel={$z$}, ylabel={$\sigma(z)$},
+			xmin=-6, xmax=6, ymin=-0.1, ymax=1.1,
+			axis lines=middle,
+			domain=-6:6, samples=100,
+			every axis plot/.append style={thick}
+			]
+			\addplot[blue] {1/(1+exp(-x))};
+		\end{axis}
+	\end{tikzpicture}
+	\caption{The sigmoid function. It maps any input to the range $(0,1)$ and saturates for large positive or negative values of $z$.}
+	\label{fig:sigmoid}
+\end{figure}
+
 % [WRITE: tanh — squashes to (-1,1); zero-centered (advantage over
 %  sigmoid); but still saturates and suffers vanishing gradients.]
-
+Tanh (Equation~\ref{eq:tanh}): Very similar to sigmoid but it's zero-centered. This means the output can be negative; the range is (-1, 1), which is an advantage over the sigmoid, but it still has the same drawback of saturation at the extremes, which is again a weakness for deep networks.
+ 
 \begin{equation}
 	\label{eq:tanh}
 	\tanh(z) = \frac{e^{z} - e^{-z}}{e^{z} + e^{-z}}
 \end{equation}
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=8cm, height=5cm,
+			xlabel={$z$}, ylabel={$\tanh(z)$},
+			xmin=-6, xmax=6, ymin=-1.2, ymax=1.2,
+			axis lines=middle,
+			domain=-6:6, samples=100,
+			every axis plot/.append style={thick}
+			]
+			\addplot[red] {tanh(x)};
+		\end{axis}
+	\end{tikzpicture}
+	\caption{The hyperbolic tangent function. It maps any input to the range $(-1,1)$ and is zero-centered, but still saturates at the extremes.}
+	\label{fig:tanh}
+\end{figure}
 
 % [WRITE: ReLU — the modern default; outputs z if positive, else 0;
 %  cite \cite{nair2010rectified}. Advantages: no saturation for z>0 so
 %  gradients flow, cheap to compute, induces sparsity. Mention it is
 %  what your network uses. Brief note on "dying ReLU" / He init link
 %  \cite{he2015delving}.]
+ReLU (Equation~\ref{eq:relu}): The modern and better alternative to the previous two \cite{nair2010rectified}. The output value stays $z$ if positive; otherwise, it becomes 0 (i.e., $\max(0, z)$). This has several advantages: for positive $z$, the slope is exactly 1, so every gradient matters, which enables deep training. Secondly, it is extremely cheap to compute, unlike the previous two with the exponentials. Those are the primary reasons the network in this work uses ReLU with the He initialization \cite{he2015delving}.
 
 \begin{equation}
 	\label{eq:relu}
 	\mathrm{ReLU}(z) = \max(0, z)
 \end{equation}
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=8cm, height=5cm,
+			xlabel={$z$}, ylabel={$\mathrm{ReLU}(z)$},
+			xmin=-6, xmax=6, ymin=-1, ymax=6,
+			axis lines=middle,
+			domain=-6:6, samples=100,
+			every axis plot/.append style={thick}
+			]
+			\addplot[green!60!black] {max(0,x)};
+		\end{axis}
+	\end{tikzpicture}
+	\caption{The ReLU function. It outputs zero for negative inputs and the input itself for positive values, giving a constant slope of one on the positive side.}
+	\label{fig:relu}
+\end{figure}
 
 % [WRITE: closing — ReLU (and variants) became the standard for deep
 %  CNNs because they train faster and avoid vanishing gradients;
