@@ -56,7 +56,7 @@ The artificial neuron used in Neural Networks is only a mathematical abstraction
 
 % [WRITE: define symbols — inputs x_i, learnable weights w_i, bias b,
 %  pre-activation z, activation phi, output y. Ref Equation~\ref{eq:neuron}.]
-where $x_1, \dots, x_n$ are the inputs to each neuron, $w_i$ is the weight of each input $x_i$, $b$ is the bias, $z$ is the pre-activation, $\varphi$ is the activation function, and $y$ is the neuron's final post-activation output. The general structure of an artificial neuron is shown in Figure~\ref{fig:neuron}
+where $x_1, \dots, x_n$ are the inputs to each neuron, $w_i$ is the weight of each input $x_i$, $b$ is the bias, $z$ is the pre-activation, $\varphi$ is the activation function, and $y$ is the neuron's final post-activation output. The general structure of an artificial neuron is shown in Figure~\ref{fig:neuron}.
 
 \begin{figure}[H]
 	\centering
@@ -278,7 +278,7 @@ Tanh (Equation~\ref{eq:tanh}): Very similar to sigmoid but it's zero-centered. T
 %  gradients flow, cheap to compute, induces sparsity. Mention it is
 %  what your network uses. Brief note on "dying ReLU" / He init link
 %  \cite{he2015delving}.]
-ReLU (Equation~\ref{eq:relu}): The modern and better alternative to the previous two \cite{nair2010rectified}. The output value stays $z$ if positive; otherwise, it becomes 0 (i.e., $\max(0, z)$). This has several advantages: for positive $z$, the slope is exactly 1, so every gradient matters, which enables deep training. Secondly, it is extremely cheap to compute, unlike the previous two with the exponentials. Those are the primary reasons the network in this work uses ReLU with the He initialization \cite{he2015delving}.
+ReLU (Equation~\ref{eq:relu}): The modern and better alternative to the previous two \cite{nair2010rectified}. The output value stays $z$ if positive; otherwise, it becomes 0 (i.e., $\max(0, z)$). This has several advantages: for positive $z$, the slope is exactly 1, so every gradient matters because they don't vanish, which enables deep training. Secondly, it is extremely cheap to compute, unlike the previous two with the exponentials. Lastly, ReLU adds sparsity to the network. Since, for negative inputs, it outputs a zero, only a small subset of neurons becomes active with non-zero values. This lets the network learn more cleanly, plus zeros are easier and computationally cheaper. Those are the primary reasons the network in this work uses ReLU with the He initialization \cite{he2015delving}.
 
 \begin{equation}
 	\label{eq:relu}
@@ -306,3 +306,33 @@ ReLU (Equation~\ref{eq:relu}): The modern and better alternative to the previous
 % [WRITE: closing — ReLU (and variants) became the standard for deep
 %  CNNs because they train faster and avoid vanishing gradients;
 %  optional forward-ref to a figure comparing the three curves.]
+ReLU became the standard because it addresses saturation and vanishing-gradient problems while being cheaper to compute. That being said, ReLU has known issues, such as the “dying ReLU” problem, which is why variants like Leaky ReLU and PReLU \cite{he2015delving} exist. Having established the fundamentals of artificial neural networks, the rest of the chapter will cover important convolutional neural networks theory like the convolution operation. 
+
+% ============================================================
+\section{Convolutional Neural Networks}
+
+% [WRITE: section intro — 1-2 sentences. Fully-connected networks work
+%  but don't scale to images; CNNs are designed specifically for
+%  grid-like data such as images. This section covers the ideas that
+%  make a network convolutional.]
+
+% ------------------------------------------------------------
+\subsection{Local Receptive Fields}
+
+% [WRITE: the problem with fully-connected layers on images — a small
+%  image has huge input size (e.g. 32x32x3 = 3072 values); a FC layer
+%  connects every neuron to every pixel, so parameter count explodes;
+%  also treats distant and neighboring pixels the same, ignoring the
+%  spatial structure of the image.]
+
+% [WRITE: the local-connectivity idea — instead of connecting to every
+%  pixel, each neuron connects only to a small local region of the input
+%  (its receptive field), like the biological neurons of Hubel & Wiesel.
+%  Pay off the earlier hook \cite{hubel1962receptive}. This drastically
+%  cuts parameters and respects spatial locality — nearby pixels are
+%  related, distant ones usually aren't.]
+
+% [WRITE: weight sharing — the same small set of weights (a filter) is
+%  reused across all positions of the image. This means the network
+%  learns to detect a feature (e.g. an edge) anywhere it appears, and
+%  cuts parameters enormously. Sets up the convolution operation next.]
