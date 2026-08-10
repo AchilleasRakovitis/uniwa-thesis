@@ -315,6 +315,7 @@ ReLU became the standard because it addresses saturation and vanishing-gradient 
 %  but don't scale to images; CNNs are designed specifically for
 %  grid-like data such as images. This section covers the ideas that
 %  make a network convolutional.]
+Fully connected networks are not ideal and do not scale to images. Convolutional Neural Networks are designed for grid-like inputs, such as pixel data in an image. This section will cover the theory and the main differences that make a network convolutional. 
 
 % ------------------------------------------------------------
 \subsection{Local Receptive Fields}
@@ -324,6 +325,7 @@ ReLU became the standard because it addresses saturation and vanishing-gradient 
 %  connects every neuron to every pixel, so parameter count explodes;
 %  also treats distant and neighboring pixels the same, ignoring the
 %  spatial structure of the image.]
+The main problems a fully connected architecture faces are, firstly, considering a small image from the CIFAR-10 \cite{krizhevsky2009learning} dataset that this thesis work will be using to train the model, with 32x32 pixels and 3 color channels, the input size of 32x32x3 = 3072 becomes large for a fully connected layer that connects every neuron to every pixel, and the parameter count, like the weights, quickly explodes becoming computationally infeasible and prone to overfitting especially if we take into consideration that a realistic input image is way larger than that of CIFAR-10 dataset. Secondly, a network working on images should benefit from the locality of nearby pixels, and that is not happening with fully connected networks that flatten the input pixels into a long list of numbers.
 
 % [WRITE: the local-connectivity idea — instead of connecting to every
 %  pixel, each neuron connects only to a small local region of the input
@@ -331,8 +333,84 @@ ReLU became the standard because it addresses saturation and vanishing-gradient 
 %  Pay off the earlier hook \cite{hubel1962receptive}. This drastically
 %  cuts parameters and respects spatial locality — nearby pixels are
 %  related, distant ones usually aren't.]
+Convolutional Neural Networks are designed to take advantage of the locality of nearby pixels, connecting each neuron to a small local region of pixels. This local-connectivity idea comes from the receptive field \cite{hubel1962receptive} discussed earlier of a biological neuron, which responds only to a small region of the visual field. This idea results in a large drop in parameter count and respects spatial locality.
 
 % [WRITE: weight sharing — the same small set of weights (a filter) is
 %  reused across all positions of the image. This means the network
 %  learns to detect a feature (e.g. an edge) anywhere it appears, and
 %  cuts parameters enormously. Sets up the convolution operation next.]
+The core idea that significantly reduces the parameter count is weight sharing. The same small set of weights, called a filter, is used at every position in the image. This filter slides across the image, detecting a specific feature at each position. An example of a filter is a 3x3 matrix with a total of 9 weights, instead of the millions that fully connected layers require. The sliding of the filter across the image is the convolution operation discussed in detail in the next subsection and is illustrated in Figure~\ref{fig:receptivefield}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[scale=0.55]
+		% input grid (6x6)
+		\foreach \x in {0,...,5}
+		\foreach \y in {0,...,5}
+		\draw[gray!50] (\x,\y) rectangle (\x+1,\y+1);
+		
+		% highlight the 3x3 receptive field (top-left region)
+		\foreach \x in {0,1,2}
+		\foreach \y in {3,4,5}
+		\fill[blue!20] (\x,\y) rectangle (\x+1,\y+1);
+		% redraw grid lines over the highlight
+		\foreach \x in {0,1,2}
+		\foreach \y in {3,4,5}
+		\draw[gray!70] (\x,\y) rectangle (\x+1,\y+1);
+		% bold border around the 3x3 receptive field
+		\draw[thick, blue] (0,3) rectangle (3,6);
+		
+		% output feature map (single highlighted cell), placed to the right
+		\begin{scope}[xshift=8cm, yshift=1.5cm]
+			\foreach \x in {0,...,3}
+			\foreach \y in {0,...,3}
+			\draw[gray!50] (\x,\y) rectangle (\x+1,\y+1);
+			% the output cell this receptive field maps to
+			\fill[blue!40] (0,3) rectangle (1,4);
+			\draw[thick, blue] (0,3) rectangle (1,4);
+		\end{scope}
+		
+		% arrow from receptive field to output cell
+		\draw[->, thick] (3.2,4.5) -- (7.8,5);
+		
+		% labels
+		\node at (3, -1) {Input (6$\times$6)};
+		\node at (10, -1) {Feature map (4$\times$4)};
+		\node[blue] at (1.5, 6.4) {\small filter};
+	\end{tikzpicture}
+	\caption{A local receptive field. Each neuron in the feature map is connected only to a small local region of the input (here a $3\times3$ filter), rather than to the entire image. Sliding this filter across the input produces the feature map.}
+	\label{fig:receptivefield}
+\end{figure}
+
+% ------------------------------------------------------------
+\subsection{The Convolution Operation}
+
+% [WRITE: intro — the convolution is the operation that slides the
+%  filter (kernel) across the input, computing a weighted sum (dot
+%  product) at each position to produce the feature map. Technically
+%  it is cross-correlation in most deep learning frameworks, but the
+%  term convolution is used by convention.]
+
+% [WRITE: describe the sliding computation — at each position, the
+%  filter overlaps a local patch; multiply each filter weight by the
+%  overlapping input value and sum (plus bias); that scalar becomes one
+%  output pixel; the filter then shifts to the next position. Reference
+%  the receptive-field figure / a new figure.]
+
+\begin{equation}
+	\label{eq:conv}
+	S(i,j) = (I * K)(i,j) = \sum_{m}\sum_{n} I(i+m,\, j+n)\, K(m,n)
+\end{equation}
+
+% [WRITE: define symbols — I the input (image), K the kernel/filter,
+%  S the output feature map, (i,j) output position, (m,n) indexes over
+%  the kernel window. Ref Equation~\ref{eq:conv}.]
+
+% [WRITE: multiple channels + multiple filters — real inputs have depth
+%  (e.g. 3 RGB channels); a filter spans all input channels; each filter
+%  produces one feature map; a conv layer has many filters, producing a
+%  stack of feature maps (the output depth). Optionally cite lecun1998.]
+
+% [WRITE: closing — the convolution is the fundamental operation of
+%  CNNs and the main computational cost; forward-ref that later chapters
+%  implement and benchmark it on GPU. Sets up hyperparameters next.]
