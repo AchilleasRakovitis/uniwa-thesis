@@ -578,3 +578,78 @@ which equals the input size, confirming that this padding configuration preserve
 %  architecture and cost; the specific values used in this work's
 %  network are given later. Sets up pooling next.]
 These hyperparameters play a crucial role in a convolutional neural network’s design, both architecturally and computationally, defining its cost. More details on the values chosen for the network are provided in later chapters.
+
+% ------------------------------------------------------------
+\subsection{Pooling}
+
+% [WRITE: intro — pooling is a downsampling operation placed between
+%  conv layers; it reduces the spatial size of feature maps while
+%  keeping the most important information. Motivate: conv layers
+%  (with padding) preserve size, so pooling is what deliberately
+%  reduces resolution as the network deepens.]
+Pooling is the operation in which the spatial size of the feature maps is reduced while keeping the most crucial information. This operation is performed between convolutional layers. Padding is used to preserve the spatial size of the input, so the operation that reduces resolution as the layers stack and the network goes deeper is pooling. It is a fixed process with no learnable parameters.
+
+% [WRITE: max pooling — the most common; slides a small window (e.g.
+%  2x2) over the feature map and takes the maximum value in each window,
+%  with stride equal to window size (non-overlapping). A 2x2 pool with
+%  stride 2 halves each spatial dimension. Keeps the strongest
+%  activation (most prominent feature) in each region.]
+The most common pooling method is max pooling, where a small window is placed over the feature map, and for each window position, the maximum value is selected. The window slides across the feature map, just as the filter slides over the input image. The standard practice is to set the stride to equal the window size, so that windows do not overlap. For example, a $2\times2$ window with a stride of 2 prevents overlapping and halves the spatial dimension each time. In practice, the strongest activation is retained, preserving the strongest feature wherever it is seen. An example of max pooling is shown in Figure~\ref{fig:maxpool}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[scale=0.6]
+		% ===== input 4x4 feature map with values =====
+		\node at (2, 4.6) {\small Input feature map ($4\times4$)};
+		% four colored 2x2 quadrants (light shading to show the pooling windows)
+		\fill[red!12]   (0,2) rectangle (2,4);
+		\fill[green!12] (2,2) rectangle (4,4);
+		\fill[blue!12]  (0,0) rectangle (2,2);
+		\fill[orange!15](2,0) rectangle (4,2);
+		\foreach \x in {0,...,3}
+		\foreach \y in {0,...,3}
+		\draw[gray!60] (\x,\y) rectangle (\x+1,\y+1);
+		% values (top-left quadrant highlighted region etc.)
+		\node at (0.5,3.5) {1}; \node at (1.5,3.5) {3}; \node at (2.5,3.5) {2}; \node at (3.5,3.5) {4};
+		\node at (0.5,2.5) {5}; \node at (1.5,2.5) {6}; \node at (2.5,2.5) {1}; \node at (3.5,2.5) {0};
+		\node at (0.5,1.5) {2}; \node at (1.5,1.5) {1}; \node at (2.5,1.5) {8}; \node at (3.5,1.5) {3};
+		\node at (0.5,0.5) {0}; \node at (1.5,0.5) {4}; \node at (2.5,0.5) {2}; \node at (3.5,0.5) {5};
+		
+		% ===== arrow =====
+		\node at (5.3, 2) {\Large $\rightarrow$};
+		\node at (5.3, 1.2) {\scriptsize max pool};
+		
+		% ===== output 2x2 =====
+		\begin{scope}[xshift=7cm, yshift=1cm]
+			\node at (1, 3.6) {\small Output ($2\times2$)};
+			\fill[red!12]   (0,1) rectangle (1,2);
+			\fill[green!12] (1,1) rectangle (2,2);
+			\fill[blue!12]  (0,0) rectangle (1,1);
+			\fill[orange!15](1,0) rectangle (2,1);
+			\foreach \x in {0,1}
+			\foreach \y in {0,1}
+			\draw[gray!60] (\x,\y) rectangle (\x+1,\y+1);
+			% max of each quadrant: TL=6, TR=4, BL=4, BR=8
+			\node at (0.5,1.5) {6}; \node at (1.5,1.5) {4};
+			\node at (0.5,0.5) {4}; \node at (1.5,0.5) {8};
+		\end{scope}
+	\end{tikzpicture}
+	\caption{Max pooling with a $2\times2$ window and stride 2. Each coloured $2\times2$ region of the input is reduced to a single value, the maximum within that region, halving each spatial dimension.}
+	\label{fig:maxpool}
+\end{figure}
+
+% [WRITE: average pooling — takes the mean of each window instead of the
+%  max. Briefly: smoother, used less often than max in modern CNNs;
+%  mention where it appears (e.g. global average pooling at the end).]
+Average pooling is another method very similar to max pooling, but instead of selecting the maximum value within the window, the mean value is calculated and selected. It is not as commonly used as max pooling, as it is considered weaker in feature detection, but it may be preferred for smoother downsampling.
+
+% [WRITE: why pooling helps — reduces computation and parameters in
+%  later layers, and gives a degree of translation invariance (small
+%  shifts in the input don't change the pooled output much). Ties back
+%  to Hubel & Wiesel's complex cells (position tolerance).]
+Pooling has the advantage of reducing the spatial dimensionality while preserving the important information required for the network’s training. This reduces the amount of computation and the number of parameters in later layers as they stack. This way, the network gets cheaper but remains as strong in training. Pooling by choosing the maximum or mean value in each window adds a degree of translation invariance, meaning that a specific feature is recognized even if its initial position changes. Pooling is essentially an artificial version of the positional tolerance exhibited by biological neurons \cite{hubel1962receptive}.
+
+% [WRITE: closing — pooling and convolution together form the core
+%  feature-extraction stack of a CNN; forward-ref to the full
+%  architecture next.]
+Convolution and pooling are the two main processes repeated at each layer, and together they form the core architecture of a convolutional neural network. 
