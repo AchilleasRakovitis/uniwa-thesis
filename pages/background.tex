@@ -269,7 +269,7 @@ Tanh (Equation~\ref{eq:tanh}): Very similar to sigmoid but it's zero-centered. T
 			\addplot[red] {tanh(x)};
 		\end{axis}
 	\end{tikzpicture}
-	\caption{The hyperbolic tangent function. It maps any input to the range $(-1,1)$ and is zero-centered, but still saturates at the extremes.}
+	\caption{The hyperbolic tangent function. It maps any input to the range $  (-1,1)  $ and is zero-centered, but still saturates at the extremes.}
 	\label{fig:tanh}
 \end{figure}
 
@@ -466,24 +466,101 @@ Convolution is the core and most important idea of Convolutional Neural Networks
 % [WRITE: intro — the convolution's behaviour is controlled by a few
 %  hyperparameters set by the designer (not learned): kernel size,
 %  stride, and padding. They determine the output feature map size.]
+ The size of the feature map is determined by some fixed parameters that are not learned. Instead, they are values selected by the network’s designer. Some of them are the stride, the filter (kernel) size, and padding.
 
 % [WRITE: kernel size — the spatial dimensions of the filter (e.g. 3x3,
 %  5x5). Larger kernels see a bigger receptive field per step but cost
 %  more; small (3x3) kernels stacked in depth are preferred in modern
 %  CNNs (foreshadow VGG). ]
+Kernel size is the spatial dimensions of the filter matrix, given as Rows × Columns. The preferred kernel size in modern Convolutional Neural Networks is smaller but stacked in depth. The larger the size, the more of the receptive field and the image it covers, and the more computationally expensive it is. Stacking smaller kernels in depth is the standard principle of many CNN designs, such as VGG \cite{simonyan2015very}, that this thesis work follows.
 
 % [WRITE: stride — the step size the filter moves each time. Stride 1
 %  moves one pixel at a time (dense overlap); stride 2 skips, halving
 %  the output size. Larger stride = smaller output, less computation,
 %  downsampling effect.]
+Stride is the number of input pixels the filter moves for the next convolution operation. Stride = 1 means moving 1 pixel at a time, which causes heavy overlap and produces an output feature map close in size to the input. A stride of 2 means jumping 2 pixels at a time, which causes a feature map to be nearly half the size of the input. A larger stride value results in fewer computations and downsamples the input as illustrated in Figure~\ref{fig:stride}. The standard practice is to use a small stride value, such as 1 or 2, which is what the thesis follows.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[scale=0.5]
+		% ===== Stride 1 =====
+		\node at (2.5, 6) {\small Stride = 1};
+		% 5x5 input grid
+		\foreach \x in {0,...,4}
+		\foreach \y in {0,...,4}
+		\draw[gray!50] (\x,\y) rectangle (\x+1,\y+1);
+		% filter position 1 (bottom-left 3x3)
+		\draw[thick, blue] (0,2) rectangle (3,5);
+		% filter position 2 (shifted 1 right)
+		\draw[thick, red, dashed] (1,2) rectangle (4,5);
+		\node at (2.5, -1) {\small moves 1 pixel};
+		
+		% ===== Stride 2 =====
+		\begin{scope}[xshift=9cm]
+			\node at (2.5, 6) {\small Stride = 2};
+			\foreach \x in {0,...,4}
+			\foreach \y in {0,...,4}
+			\draw[gray!50] (\x,\y) rectangle (\x+1,\y+1);
+			% filter position 1
+			\draw[thick, blue] (0,2) rectangle (3,5);
+			% filter position 2 (shifted 2 right)
+			\draw[thick, red, dashed] (2,2) rectangle (5,5);
+			\node at (2.5, -1) {\small moves 2 pixels};
+		\end{scope}
+	\end{tikzpicture}
+	\caption{The effect of stride on filter movement. With stride 1 (left), the filter shifts one pixel between positions, producing heavy overlap. With stride 2 (right), it shifts two pixels, skipping positions and producing a smaller output feature map.}
+	\label{fig:stride}
+\end{figure}
 
 % [WRITE: padding — adding a border of zeros around the input. Without
 %  padding ("valid"), the output shrinks each layer and border pixels
 %  are under-used. With zero-padding ("same"), the output keeps the
 %  input's spatial size. Explain why this matters for deep networks.]
+Padding is the process of adding extra pixels, usually with the value zero, to the input image. The new pixels are added to the border of the image, increasing its spatial dimensions by 2, meaning that a $5\times5$ input becomes $7\times7$ after zero-padding. This process is done to ensure that output feature maps do not decrease in size, because stacking layers for depth would not work. The filter cannot properly fit near the edges, so information there is lost. Adding a border of zeros ensures that the filter properly covers those edge pixels as well, obtaining more information. The process of padding is illustrated in Figure~\ref{fig:padding}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[scale=0.5]
+		% ===== Without padding =====
+		\node at (2.5, 6.2) {\small Without padding};
+		\foreach \x in {0,...,4}
+		\foreach \y in {0,...,4}
+		\draw[gray!60] (\x,\y) rectangle (\x+1,\y+1);
+		\node at (2.5, -1) {\small $5\times5$ input};
+		
+		% ===== With zero padding =====
+		\begin{scope}[xshift=10cm]
+			\node at (3.5, 8.2) {\small With zero padding};
+			% padding ring shaded
+			\foreach \x in {0,...,6}
+			\foreach \y in {0,...,6}
+			\fill[blue!18] (\x,\y) rectangle (\x+1,\y+1);
+			% grid lines
+			\foreach \x in {0,...,6}
+			\foreach \y in {0,...,6}
+			\draw[gray!45] (\x,\y) rectangle (\x+1,\y+1);
+			% original 5x5 white in the middle
+			\foreach \x in {1,...,5}
+			\foreach \y in {1,...,5}
+			\fill[white] (\x,\y) rectangle (\x+1,\y+1);
+			\foreach \x in {1,...,5}
+			\foreach \y in {1,...,5}
+			\draw[gray!60] (\x,\y) rectangle (\x+1,\y+1);
+			% zeros in border cells
+			\node at (0.5,3.5) {\scriptsize 0}; \node at (6.5,3.5) {\scriptsize 0};
+			\node at (3.5,0.5) {\scriptsize 0}; \node at (3.5,6.5) {\scriptsize 0};
+			\node at (0.5,0.5) {\scriptsize 0}; \node at (6.5,6.5) {\scriptsize 0};
+			\node at (0.5,6.5) {\scriptsize 0}; \node at (6.5,0.5) {\scriptsize 0};
+			\node at (3.5, -1) {\small $7\times7$ padded input};
+		\end{scope}
+	\end{tikzpicture}
+	\caption{Zero padding. On the left, a $5\times5$ input. On the right, the same input surrounded by a one-pixel border of zeros, making it $7\times7$. This allows the filter to reach the border pixels so that a convolution can preserve the input's spatial size.}
+	\label{fig:padding}
+\end{figure}
 
 % [WRITE: intro to the output-size formula — given all three, the
 %  output spatial size is determined by a formula.]
+Knowing these hyperparameter values--- the kernel size, stride, and padding--- the output feature map’s spatial dimensions can be computed by this formula \cite{goodfellow2016deep}: 
 
 \begin{equation}
 	\label{eq:convout}
@@ -493,7 +570,11 @@ Convolution is the core and most important idea of Convolutional Neural Networks
 % [WRITE: define symbols — O output size, W input size, K kernel size,
 %  P padding, S stride. Ref Equation~\ref{eq:convout}. Optionally give a
 %  quick worked example with real numbers.]
+where $O$ is the output feature map size, $W$ is the input image size (either width or height), $K$ is the kernel size, $P$ is the padding, and $S$ is the stride. As an example, using this thesis's network setup with a $32\times32$ CIFAR-10 input ($W = 32$), a $3\times3$ kernel ($K = 3$), padding $P = 1$, and stride $S = 1$:
+$$O = \left\lfloor \frac{32 - 3 + 2 \cdot 1}{1} \right\rfloor + 1 = 32,$$
+which equals the input size, confirming that this padding configuration preserves the spatial dimensions.
 
 % [WRITE: closing — these hyperparameters shape the network's
 %  architecture and cost; the specific values used in this work's
 %  network are given later. Sets up pooling next.]
+These hyperparameters play a crucial role in a convolutional neural network’s design, both architecturally and computationally, defining its cost. More details on the values chosen for the network are provided in later chapters.
