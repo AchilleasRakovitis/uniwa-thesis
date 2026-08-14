@@ -737,22 +737,28 @@ The structure described above, with convolutional layers paired with pooling in 
 %  architectures introduced key ideas; this subsection briefly reviews
 %  the most influential, leading to VGG which this thesis's network
 %  is based on.]
+Over the years, multiple landmark convolutional neural network architectures emerged and advanced the field. This subsection will briefly cover some of them, leading up to VGG, on which this thesis’s network is based.
 
 % [WRITE: LeNet — the earliest CNN (LeCun); small, for digit
 %  recognition; established the conv-pool-FC template. \cite{lecun1998gradientbased}]
+LeNet is the first successfully implemented convolutional neural network and the one that introduced the convolutional layer-pooling pair, followed by the fully connected layer, which is still used today. It was developed by LeCun \cite{lecun1998gradientbased} for handwritten digit recognition.
 
 % [WRITE: AlexNet — 2012, won ImageNet by a large margin and sparked the
 %  deep-learning boom; much deeper than LeNet, used ReLU and GPUs.
 %  \cite{krizhevsky2012imagenet}]
+AlexNet \cite{krizhevsky2017imagenet} was the first implementation to introduce ReLU activations and GPU training, both of which are widely used in this thesis’s implementation. It won the 2012 ImageNet competition, renewing interest in deep learning. 
 
 % [WRITE: VGG — showed that stacking small 3x3 filters in depth is
 %  effective; simple, uniform design; this thesis's Mini-VGG is based on
 %  it (emphasize). \cite{simonyan2015very}]
+VGG \cite{simonyan2015very} introduced the concept of stacking many small $3\times3$ filters rather than fewer larger ones. This adds more nonlinear steps but uses fewer parameters, and it remains simple to implement and understand. This thesis’s network is based on that concept, using a Mini-VGG network that follows the VGG architecture with fewer parameters.
 
 % [WRITE: ResNet — introduced residual (skip) connections that allow
 %  very deep networks (100+ layers) to train without degrading.
 %  \cite{he2016deep}]
+ResNet \cite{he2016deep} was the first network idea to implement the concept of skip connections that let an input skip layers, making it possible for the first time to add 100-plus layers to a network. It won the 2015 ImageNet competition and its skip connections are considered standard practice for modern convolutional neural networks.
 
 % [WRITE: closing — these architectures show a trend of increasing depth
 %  and better design; the network in this thesis adopts the VGG-style
 %  3x3 approach. Bridge toward the implementation / next chapter.]
+The above core architectures contributed to the field of deep learning by steadily improving the quality and speed of training and learning, as well as final accuracy. This thesis primarily follows the VGG architecture because it is a well-balanced combination of simplicity and effectiveness. These advancements in deep learning lead to higher demand for compute and increasing overall costs, with the convolution part being the most computationally heavy. This need for compute motivated the use of GPUs, leveraging their highly parallel architecture making them ideal for training and testing. The next chapter will cover the theory of CUDA, a GPU parallel computing platform, and its specialized libraries such as cuDNN and cuBLAS.
