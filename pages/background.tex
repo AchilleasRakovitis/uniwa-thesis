@@ -652,4 +652,107 @@ Pooling has the advantage of reducing the spatial dimensionality while preservin
 % [WRITE: closing — pooling and convolution together form the core
 %  feature-extraction stack of a CNN; forward-ref to the full
 %  architecture next.]
-Convolution and pooling are the two main processes repeated at each layer, and together they form the core architecture of a convolutional neural network. 
+Convolution and pooling are the two
+main processes repeated at each layer, and together they form the core architecture of a convolutional neural network. 
+
+% ------------------------------------------------------------
+\subsection{CNN Architecture}
+
+% [WRITE: intro — a complete CNN combines the pieces already described.
+%  Two stages: (1) feature extraction — stacked conv + pooling blocks
+%  that turn raw pixels into increasingly abstract feature maps; (2)
+%  classification — fully-connected layers + softmax that map the
+%  features to class scores.]
+A complete Convolutional Neural Network consists of two main blocks: a convolutional layer stack, each followed by a pooling process, which contribute to feature extraction, and fully connected layers with softmax at the end for classification. The convolutional layers come first in the network, and then the fully connected layers. This structure is shown in Figure~\ref{fig:cnnarch}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		scale=0.9,
+		box/.style={draw, minimum height=1.4cm, text width=1.3cm, align=center, font=\scriptsize},
+		>={Stealth[round]}
+		]
+		% feature extraction stage
+		\node[box, fill=gray!8] (img) at (0,0) {Input image};
+		\node[box, fill=blue!12] (c1) at (1.9,0) {Conv + Pool};
+		\node[box, fill=blue!12] (c2) at (3.8,0) {Conv + Pool};
+		\node at (5.3,0) {$\cdots$};
+		% classification stage
+		\node[box, fill=orange!12] (fl) at (6.8,0) {Flatten};
+		\node[box, fill=green!12] (fc) at (8.7,0) {FC layers};
+		\node[box, fill=red!12] (sm) at (10.6,0) {Softmax};
+		
+		% arrows
+		\draw[->] (img) -- (c1);
+		\draw[->] (c1) -- (c2);
+		\draw[->] (c2) -- (5.0,0);
+		\draw[->] (5.6,0) -- (fl);
+		\draw[->] (fl) -- (fc);
+		\draw[->] (fc) -- (sm);
+		
+		% stage brackets
+		\draw[decorate, decoration={brace, mirror, amplitude=5pt}]
+		(-0.7,-1.0) -- (4.6,-1.0) node[midway, below=6pt, font=\scriptsize] {Feature extraction};
+		\draw[decorate, decoration={brace, mirror, amplitude=5pt}]
+		(6.0,-1.0) -- (11.3,-1.0) node[midway, below=6pt, font=\scriptsize] {Classification};
+	\end{tikzpicture}
+	\caption{The overall architecture of a convolutional neural network. Stacked convolution and pooling blocks extract increasingly abstract features from the input, which are then flattened and passed through fully-connected layers and a softmax to produce class probabilities.}
+	\label{fig:cnnarch}
+\end{figure}
+
+% [WRITE: feature extraction stage — early conv layers detect simple
+%  features (edges), deeper layers combine them into complex ones
+%  (shapes, objects); pooling reduces spatial size between them. This
+%  builds the simple→complex hierarchy (callback to Hubel & Wiesel).
+%  The spatial size shrinks while the channel depth grows.]
+As mentioned above, the convolutional layers stack one after another, with early layers detecting simpler features and deeper layers detecting more complex shapes composed of the simpler ones detected earlier. Pooling downsamples each output as the network deepens, decreasing the spatial size while increasing channel depth and feature detection quality. 
+
+% [WRITE: classification stage — after the conv/pool stack, the final
+%  feature maps are flattened into a vector and passed to fully-connected
+%  layers; the last layer produces one score per class; a softmax turns
+%  these scores into probabilities. Reference the FC/forward-pass
+%  material from earlier.]
+After the last convolution-pooling block, the resulting feature maps are flattened into a single large vector, which becomes the input to the fully connected layers. The last fully connected layer outputs one score per class. The number of neurons in the last layer depends on the number of classes, 10 for the CIFAR-10 dataset, for instance. A softmax \cite{goodfellow2016deep} process turns those raw numbers into probabilities that must sum to 1, giving the network’s estimate per class.
+
+\begin{equation}
+	\label{eq:softmax}
+	\text{softmax}(z_i) = \frac{e^{z_i}}{\sum_{j} e^{z_j}}
+\end{equation}
+
+% [WRITE: define softmax — converts a vector of class scores into
+%  probabilities that sum to 1; z_i the score for class i, denominator
+%  sums over all classes. Ref Equation~\ref{eq:softmax}.]
+where $z_i$ is the logit (raw value) for class $i$ produced by the last fully-connected layer. The denominator sums the exponentials of each $z_i$ over all classes $j$, normalizing the result into a valid probability. The sum of all outputs should add to one. The exponential is used to amplify the result and produce more confident probabilities for large logits. 
+
+% [WRITE: closing — this conv/pool → flatten → FC → softmax structure is
+%  the standard CNN template; the network in this thesis (Mini-VGG on
+%  CIFAR-10) follows it. Forward-ref: specific architectures next / the
+%  implementation chapters.]
+The structure described above, with convolutional layers paired with pooling in front, followed by fully connected layers leading to a softmax for classification, is standard practice for modern convolutional neural networks. Every network differs in its hyperparameter values and depth, but all follow this principle. This thesis’s network also follows this practice and, more specifically, the Mini-VGG architecture described alongside other well-known standard architectures in the next subsection.
+
+% ------------------------------------------------------------
+\subsection{Notable CNN Architectures}
+
+% [WRITE: intro — 1 sentence. Over the years several landmark CNN
+%  architectures introduced key ideas; this subsection briefly reviews
+%  the most influential, leading to VGG which this thesis's network
+%  is based on.]
+
+% [WRITE: LeNet — the earliest CNN (LeCun); small, for digit
+%  recognition; established the conv-pool-FC template. \cite{lecun1998gradientbased}]
+
+% [WRITE: AlexNet — 2012, won ImageNet by a large margin and sparked the
+%  deep-learning boom; much deeper than LeNet, used ReLU and GPUs.
+%  \cite{krizhevsky2012imagenet}]
+
+% [WRITE: VGG — showed that stacking small 3x3 filters in depth is
+%  effective; simple, uniform design; this thesis's Mini-VGG is based on
+%  it (emphasize). \cite{simonyan2015very}]
+
+% [WRITE: ResNet — introduced residual (skip) connections that allow
+%  very deep networks (100+ layers) to train without degrading.
+%  \cite{he2016deep}]
+
+% [WRITE: closing — these architectures show a trend of increasing depth
+%  and better design; the network in this thesis adopts the VGG-style
+%  3x3 approach. Bridge toward the implementation / next chapter.]
