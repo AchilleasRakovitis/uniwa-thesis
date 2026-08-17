@@ -731,6 +731,113 @@ where $z_i$ is the logit (raw value) for class $i$ produced by the last fully-co
 The structure described above, with convolutional layers paired with pooling in front, followed by fully connected layers leading to a softmax for classification, is standard practice for modern convolutional neural networks. Every network differs in its hyperparameter values and depth, but all follow this principle. This thesis’s network also follows this practice and, more specifically, the Mini-VGG architecture described alongside other well-known standard architectures in the next subsection.
 
 % ------------------------------------------------------------
+\subsection{The Loss Function}
+
+% [WRITE: intro — after the forward pass produces class probabilities
+%  (via softmax), the network needs to measure how wrong its prediction
+%  is compared to the true label. This measure is the loss.]
+The softmax at the end of the forward pass produces a probability distribution over the classes, indicating the network's confidence that the input belongs to each class. The network's learning involves calculating the error for each probability, i.e., how wrong each guess was. That is what the loss function does: it takes the network's predicted output and the desired (correct) output and computes a single value representing the network's error. A large error value means the prediction is far from the correct one, and a small value means the prediction came close to the correct class. Training tries to reduce this error value as much as possible. 
+
+% [WRITE: cross-entropy / NLL — for classification, the standard loss is
+%  cross-entropy (equivalently negative log-likelihood). It compares the
+%  predicted probability distribution to the true label; it is small when
+%  the predicted probability for the correct class is high, large when it
+%  is low. \cite{goodfellow2016deep}]
+For classification tasks, the most common loss function is cross-entropy, which computes the negative log-likelihood (NLL) when there is only one correct output label. Cross-entropy measures the error between two probability distributions: the one produced by the softmax and the desired one, which, by definition, has a total probability of $1$ for the correct class and $0$ for the rest. Cross-entropy also follows the principle of producing a small value when the softmax assigns a high probability to the correct class and a large value when the difference between the desired and the produced probability is large. The logarithm is used because of its behavior: the error grows sharply when the probability assigned to the correct class is very small meaning it further punishes confident errors, which helps training even more \cite{goodfellow2016deep}.
+
+\begin{equation}
+	\label{eq:crossentropy}
+	L = -\sum_{i} y_i \log(p_i)
+\end{equation}
+
+% [WRITE: define symbols — y_i the true label (1 for correct class, 0
+%  otherwise, i.e. one-hot), p_i the predicted probability for class i,
+%  L the loss. Note for one-hot labels this reduces to -log(p) of the
+%  correct class = negative log-likelihood. Ref Equation~\ref{eq:crossentropy}.]
+where $y_i$ is the true label distribution, meaning it has the value of $1$ for the correct class and $0$ for the rest, $p_i$ is the predicted probability of class $i$ and $L$ is the loss value calculated. By $y_i$ being zero for all the classes except for the correct one every term vanishes except the correct class one. The whole loss calculation expression becomes $L = -\log(p_{\text{correct}})$, so the calculated value is the negative log of how likely is that the network made the correct prediction for the desired class. 
+
+% [WRITE: closing — the loss gives a single number measuring the error;
+%  training aims to minimize it, which is the subject of the next
+%  subsection. Mention this thesis uses log-softmax + NLL.]
+The loss function computes a single number that the goal is to minimize. This value represents the network's performance, and the overall goal is to achieve a low average loss across the whole dataset. The loss decreases with training, as the network's weights are adjusted to minimize it. The present thesis work uses a log-softmax plus negative log-likelihood (NLL) combination, which improves the stability of the output values. Training is done using back-propagation and gradient descent, which will be discussed in detail in the end of this chapter.
+
+% ------------------------------------------------------------
+\subsection{Training: Backpropagation and Gradient Descent}
+
+% [WRITE: intro — training is the process of adjusting the weights and
+%  biases to minimize the loss. Two ingredients: computing how to change
+%  each weight (backpropagation) and applying the change (gradient
+%  descent).]
+Everything discussed so far describes the forward pass of an input through the network until it produces an error value for that input. The network learns, improving overall accuracy through two core ideas: back-propagation and gradient descent. Back-propagation computes how much each weight and bias contributes to the resulting error, and gradient descent updates the weights and biases accordingly.
+
+% [WRITE: gradient descent — the loss is a function of all the weights;
+%  the gradient tells the direction of steepest increase; moving the
+%  weights in the opposite direction reduces the loss. A learning rate
+%  controls the step size. Repeated over many steps, the loss decreases.
+%  \cite{goodfellow2016deep}]
+Every weight in the network contributes to the final loss value. If the value of a weight changes, the loss changes too, so the gradient of the loss with respect to that weight measures how sensitive the loss is to that weight. Every weight needs to be nudged in the opposite direction of the gradient, since it indicates the direction that would increase the loss. This means the sign of the gradient is important. The learning rate is the parameter that controls the overall aggressiveness of the nudge; a value that is too large can make the update unstable, and a value that is too small can slow training. This process repeated many times results in the loss reduction \cite{goodfellow2016deep}. 	
+
+\begin{equation}
+	\label{eq:sgd}
+	w \leftarrow w - \eta \frac{\partial L}{\partial w}
+\end{equation}
+
+% [WRITE: define symbols — w a weight, eta the learning rate, dL/dw the
+%  gradient of the loss w.r.t. that weight. Ref Equation~\ref{eq:sgd}.]
+where $w$ is a single weight being updated, $\eta$ is the learning rate and $\frac{\partial L}{\partial w}$ is the partial derivative of the loss with respect to the weight. The $\leftarrow$ depicts replacement of the old weight with its new value.
+
+% [WRITE: backpropagation — computing the gradient dL/dw for every weight
+%  efficiently. It works backwards from the loss through the layers,
+%  using the chain rule, reusing intermediate results. This is the
+%  "backward pass", as opposed to the forward pass. Note: this thesis's
+%  network computes the backward pass through cuDNN. \cite{rumelhart1986learning}]
+Gradient descent requires the partial derivative $\frac{\partial L}{\partial w}$ for every weight in the network, and a standard convolutional neural network can have millions of weights, making independent computation for each practically infeasible due to the high cost. Backpropagation uses the chain rule from calculus to compute how much each weight contributed to the final error. Starting from the last step of the forward pass, which is the loss, it propagates the error back layer by layer, mirroring the forward pass but backward. It is easier and cheaper to compute because the intermediate results from each layer are reused and do not need to be recomputed. Back-propagation is performed in this thesis’s network using built-in routines of the cuDNN library \cite{chetlur2014cudnn}, similarly to the forward pass, which also uses forward pass routines of the same library discussed in the next chapter. Forward and backward pass are shown in Figure~\ref{fig:backprop}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		scale=0.9,
+		layer/.style={draw, rounded corners, minimum height=1.3cm, minimum width=1.4cm, align=center, font=\scriptsize},
+		>={Stealth[round]}
+		]
+		% layers
+		\node[layer, fill=gray!8]  (in)  at (0,0)   {Input};
+		\node[layer, fill=blue!12] (l1)  at (2.2,0) {Layer 1};
+		\node[layer, fill=blue!12] (l2)  at (4.4,0) {Layer 2};
+		\node[layer, fill=green!12](out) at (6.6,0) {Output};
+		\node[layer, fill=red!12]  (loss)at (8.9,0) {Loss};
+		
+		% forward arrows (top, data flowing right)
+		\draw[->, blue!70] (in.north east) to[bend left=25] node[above, font=\tiny, black] {} (l1.north west);
+		\draw[->, blue!70] (l1.north east) to[bend left=25] (l2.north west);
+		\draw[->, blue!70] (l2.north east) to[bend left=25] (out.north west);
+		\draw[->, blue!70] (out.north east) to[bend left=25] (loss.north west);
+		\node[blue!70, font=\scriptsize] at (4.4,1.5) {Forward pass (data)};
+		
+		% backward arrows (bottom, gradients flowing left)
+		\draw[->, red!70] (loss.south west) to[bend left=25] (out.south east);
+		\draw[->, red!70] (out.south west) to[bend left=25] (l2.south east);
+		\draw[->, red!70] (l2.south west) to[bend left=25] (l1.south east);
+		\draw[->, red!70] (l1.south west) to[bend left=25] (in.south east);
+		\node[red!70, font=\scriptsize] at (4.4,-1.5) {Backward pass (gradients)};
+	\end{tikzpicture}
+	\caption{The forward and backward passes. In the forward pass, the input data flows forward through the layers to produce a prediction and its loss. In the backward pass, the error flows backward through the same layers, computing the gradients used to update the weights.}
+	\label{fig:backprop}
+\end{figure}
+
+% [WRITE: SGD — computing the gradient over the entire dataset each step
+%  is expensive; instead, stochastic gradient descent uses small random
+%  batches, giving a noisy but much cheaper estimate. This is standard
+%  for training CNNs. Briefly mention this is what this thesis uses.]
+Stochastic gradient descent (SGD) is the practice of using a small random subset of input examples at a time rather than the whole dataset. The weights are updated after each batch of examples. Gradient descent requires computing the gradient for each weight over the entire dataset and averaging it across all examples before making a single update. This is slow and too impractical for large datasets with thousands, or even millions, of entries. By using the Stochastic gradient descent idea, we use only an approximation from a small random batch rather than the whole dataset, resulting in faster, cheaper updates. 
+
+% [WRITE: closing — forward pass makes predictions, backward pass
+%  (backprop) computes gradients, gradient descent updates weights;
+%  repeated over many batches, the network learns. Bridge to the
+%  architectures survey OR keep brief.]
+In closing this chapter, a convolutional neural network performs a set of mathematical operations to achieve the desired level of accuracy. The forward pass takes the input at the input layer and forwards it through the network. The softmax produces a prediction, and a loss function measures the error of the network based on this prediction. Backpropagation computes the gradients that then flow backward, mirroring the forward pass, and gradient descent updates the weights. This process is repeated across many batches of input examples until the best possible accuracy is reached.
+
+% ------------------------------------------------------------
 \subsection{Notable CNN Architectures}
 
 % [WRITE: intro — 1 sentence. Over the years several landmark CNN
