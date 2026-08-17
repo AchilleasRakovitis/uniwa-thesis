@@ -16,6 +16,7 @@
   primaryclass = {cs.NE},
   publisher = {arXiv},
   doi = {10.48550/arXiv.1410.0759},
+  url = {http://arxiv.org/abs/1410.0759},
   urldate = {2026-07-29},
   abstract = {We present a library of efficient implementations of deep learning primitives. Deep learning workloads are computationally intensive, and optimizing their kernels is difficult and time-consuming. As parallel architectures evolve, kernels must be reoptimized, which makes maintaining codebases difficult over time. Similar issues have long been addressed in the HPC community by libraries such as the Basic Linear Algebra Subroutines (BLAS). However, there is no analogous library for deep learning. Without such a library, researchers implementing deep learning workloads on parallel processors must create and optimize their own implementations of the main computational kernels, and this work must be repeated as new parallel processors emerge. To address this problem, we have created a library similar in intent to BLAS, with optimized routines for deep learning workloads. Our implementation contains routines for GPUs, although similarly to the BLAS library, these routines could be implemented for other platforms. The library is easy to integrate into existing frameworks, and provides optimized performance and memory usage. For example, integrating cuDNN into Caffe, a popular framework for convolutional networks, improves performance by 36\% on a standard model while also reducing memory consumption.},
   archiveprefix = {arXiv},
@@ -54,6 +55,7 @@
   primaryclass = {cs.CV},
   publisher = {arXiv},
   doi = {10.48550/arXiv.1502.01852},
+  url = {http://arxiv.org/abs/1502.01852},
   urldate = {2026-07-29},
   abstract = {Rectified activation units (rectifiers) are essential for state-of-the-art neural networks. In this work, we study rectifier neural networks for image classification from two aspects. First, we propose a Parametric Rectified Linear Unit (PReLU) that generalizes the traditional rectified unit. PReLU improves model fitting with nearly zero extra computational cost and little overfitting risk. Second, we derive a robust initialization method that particularly considers the rectifier nonlinearities. This method enables us to train extremely deep rectified models directly from scratch and to investigate deeper or wider network architectures. Based on our PReLU networks (PReLU-nets), we achieve 4.94\% top-5 test error on the ImageNet 2012 classification dataset. This is a 26\% relative improvement over the ILSVRC 2014 winner (GoogLeNet, 6.66\%). To our knowledge, our result is the first to surpass human-level performance (5.1\%, Russakovsky et al.) on this visual recognition challenge.},
   archiveprefix = {arXiv},
@@ -71,6 +73,7 @@
   publisher = {IEEE},
   address = {Las Vegas, NV, USA},
   doi = {10.1109/CVPR.2016.90},
+  url = {http://ieeexplore.ieee.org/document/7780459/},
   urldate = {2026-08-14},
   isbn = {978-1-4673-8851-1},
   file = {/home/user/Zotero/storage/FMF3D2JN/He et al. - 2016 - Deep Residual Learning for Image Recognition.pdf}
@@ -87,6 +90,7 @@
   pages = {106--154},
   issn = {0022-3751, 1469-7793},
   doi = {10.1113/jphysiol.1962.sp006837},
+  url = {https://physoc.onlinelibrary.wiley.com/doi/10.1113/jphysiol.1962.sp006837},
   urldate = {2026-07-29},
   copyright = {http://onlinelibrary.wiley.com/termsAndConditions\#vor},
   langid = {english}
@@ -110,10 +114,26 @@
   pages = {84--90},
   issn = {0001-0782, 1557-7317},
   doi = {10.1145/3065386},
+  url = {https://dl.acm.org/doi/10.1145/3065386},
   urldate = {2026-08-14},
   abstract = {We trained a large, deep convolutional neural network to classify the 1.2 million high-resolution images in the ImageNet LSVRC-2010 contest into the 1000 different classes. On the test data, we achieved top-1 and top-5 error rates of 37.5\% and 17.0\%, respectively, which is considerably better than the previous state-of-the-art. The neural network, which has 60 million parameters and 650,000 neurons, consists of five convolutional layers, some of which are followed by max-pooling layers, and three fully connected layers with a final 1000-way softmax. To make training faster, we used non-saturating neurons and a very efficient GPU implementation of the convolution operation. To reduce overfitting in the fully connected layers we employed a recently developed regularization method called "dropout" that proved to be very effective. We also entered a variant of this model in the ILSVRC-2012 competition and achieved a winning top-5 test error rate of 15.3\%, compared to 26.2\% achieved by the second-best entry.},
   langid = {english},
   file = {/home/user/Zotero/storage/8JRTZVAK/Krizhevsky et al. - 2017 - ImageNet classification with deep convolutional neural networks.pdf}
+}
+
+@inproceedings{lavin2016fast,
+  title = {Fast {{Algorithms}} for {{Convolutional Neural Networks}}},
+  booktitle = {2016 {{IEEE Conference}} on {{Computer Vision}} and {{Pattern Recognition}} ({{CVPR}})},
+  author = {Lavin, Andrew and Gray, Scott},
+  year = 2016,
+  month = jun,
+  pages = {4013--4021},
+  publisher = {IEEE},
+  address = {Las Vegas, NV, USA},
+  doi = {10.1109/CVPR.2016.435},
+  url = {http://ieeexplore.ieee.org/document/7780804/},
+  urldate = {2026-08-17},
+  isbn = {978-1-4673-8851-1}
 }
 
 @article{lecun1998gradientbased,
@@ -127,8 +147,27 @@
   pages = {2278--2324},
   issn = {00189219},
   doi = {10.1109/5.726791},
+  url = {http://ieeexplore.ieee.org/document/726791/},
   urldate = {2026-07-29},
   copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
+}
+
+@article{lopes2026open,
+  title = {Open {{CUDA}} Convolution Neural Network Inference Implementation},
+  author = {Lopes, Paulo},
+  year = 2026,
+  month = apr,
+  journal = {Cluster Computing},
+  volume = {29},
+  number = {2},
+  pages = {105},
+  issn = {1386-7857, 1573-7543},
+  doi = {10.1007/s10586-025-05895-9},
+  url = {https://link.springer.com/10.1007/s10586-025-05895-9},
+  urldate = {2026-08-17},
+  abstract = {Abstract             This work presents an open, efficient (fast) CUDA convolution neural network inference implementation specialized in some layers of popular nets like ResNet, VGG, and GoogLeNet. The proposed algorithm implements convolution directly instead of preprocessing with image to columns. Algorithm parameters are selected to meet constraints on global and shared memory access bandwidth, register usage, shared memory usage, and instructions per clock. Parallel arithmetic operations and memory access are achieved with several parallel blocks per streaming processor. Results comparing with state-of-the-art implementations are presented.},
+  langid = {english},
+  file = {/home/user/Zotero/storage/PMEX9XRM/Lopes - 2026 - Open CUDA convolution neural network inference implementation.pdf}
 }
 
 @misc{mathieu2014fast,
@@ -141,6 +180,7 @@
   primaryclass = {cs.CV},
   publisher = {arXiv},
   doi = {10.48550/arXiv.1312.5851},
+  url = {http://arxiv.org/abs/1312.5851},
   urldate = {2026-07-29},
   abstract = {Convolutional networks are one of the most widely employed architectures in computer vision and machine learning. In order to leverage their ability to learn complex functions, large amounts of data are required for training. Training a large convolutional network to produce state-of-the-art results can take weeks, even when using modern GPUs. Producing labels using a trained network can also be costly when dealing with web-scale datasets. In this work, we present a simple algorithm which accelerates training and inference by a significant factor, and can yield improvements of over an order of magnitude compared to existing state-of-the-art implementations. This is done by computing convolutions as pointwise products in the Fourier domain while reusing the same transformed feature map many times. The algorithm is implemented on a GPU architecture and addresses a number of related challenges.},
   archiveprefix = {arXiv},
@@ -156,6 +196,56 @@
   pages = {807--814}
 }
 
+@techreport{nvidia_cublas_docs,
+  title = {{{cuBLAS Library User Guide}}},
+  author = {{NVIDIA Corporation}},
+  year = 2021,
+  number = {v11.5},
+  institution = {NVIDIA Corporation},
+  url = {https://docs.nvidia.com/cuda/cublas/},
+  urldate = {2026-08-17}
+}
+
+@techreport{nvidia_cuda_bestpractices,
+  title = {{{CUDA C}}++ {{Best Practices Guide}}},
+  author = {{NVIDIA Corporation}},
+  year = 2021,
+  number = {v11.5},
+  institution = {NVIDIA Corporation},
+  url = {https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/},
+  urldate = {2026-08-17}
+}
+
+@techreport{nvidia_cuda_guide,
+  title = {{{CUDA C}}++ {{Programming Guide}}},
+  author = {{NVIDIA Corporation}},
+  year = 2021,
+  number = {v11.5},
+  institution = {NVIDIA Corporation},
+  url = {https://docs.nvidia.com/cuda/cuda-c-programming-guide/},
+  urldate = {2026-08-17}
+}
+
+@techreport{nvidia_cudnn_docs,
+  title = {{{NVIDIA cuDNN Documentation}}},
+  author = {{NVIDIA Corporation}},
+  year = 2024,
+  number = {v9.3.0},
+  institution = {NVIDIA Corporation},
+  url = {https://docs.nvidia.com/deeplearning/cudnn/latest/},
+  urldate = {2026-08-17}
+}
+
+@techreport{nvidia_turing_whitepaper,
+  title = {{{NVIDIA Turing GPU Architecture Whitepaper}}},
+  author = {{NVIDIA Corporation}},
+  year = 2018,
+  number = {WP-09183-001-v01},
+  institution = {NVIDIA Corporation},
+  url = {https://images.nvidia.com/aem-dam/en-zz/Solutions/design-visualization/technologies/turing-architecture/NVIDIA-Turing-Architecture-Whitepaper.pdf},
+  urldate = {2026-08-17}
+}
+
 @article{rumelhart1986learning,
   title = {Learning Representations by Back-Propagating Errors},
   author = {Rumelhart, David E. and Hinton, Geoffrey E. and Williams, Ronald J.},
@@ -167,6 +257,7 @@
   pages = {533--536},
   issn = {0028-0836, 1476-4687},
   doi = {10.1038/323533a0},
+  url = {https://www.nature.com/articles/323533a0},
   urldate = {2026-07-29},
   copyright = {http://www.springer.com/tdm},
   langid = {english}
@@ -182,9 +273,29 @@
   primaryclass = {cs.CV},
   publisher = {arXiv},
   doi = {10.48550/arXiv.1409.1556},
+  url = {http://arxiv.org/abs/1409.1556},
   urldate = {2026-07-29},
   abstract = {In this work we investigate the effect of the convolutional network depth on its accuracy in the large-scale image recognition setting. Our main contribution is a thorough evaluation of networks of increasing depth using an architecture with very small (3x3) convolution filters, which shows that a significant improvement on the prior-art configurations can be achieved by pushing the depth to 16-19 weight layers. These findings were the basis of our ImageNet Challenge 2014 submission, where our team secured the first and the second places in the localisation and classification tracks respectively. We also show that our representations generalise well to other datasets, where they achieve state-of-the-art results. We have made our two best-performing ConvNet models publicly available to facilitate further research on the use of deep visual representations in computer vision.},
   archiveprefix = {arXiv},
   keywords = {Computer Science - Computer Vision and Pattern Recognition},
   file = {/home/user/Zotero/storage/PF2X4N58/Simonyan and Zisserman - 2015 - Very Deep Convolutional Networks for Large-Scale Image Recognition.pdf;/home/user/Zotero/storage/9JBEWUUQ/1409.html}
+}
+
+@article{williams2009roofline,
+  title = {Roofline: An Insightful Visual Performance Model for Multicore Architectures},
+  shorttitle = {Roofline},
+  author = {Williams, Samuel and Waterman, Andrew and Patterson, David},
+  year = 2009,
+  month = apr,
+  journal = {Communications of the ACM},
+  volume = {52},
+  number = {4},
+  pages = {65--76},
+  issn = {0001-0782, 1557-7317},
+  doi = {10.1145/1498765.1498785},
+  url = {https://dl.acm.org/doi/10.1145/1498765.1498785},
+  urldate = {2026-08-17},
+  abstract = {The Roofline model offers insight on how to improve the performance of software and hardware.},
+  langid = {english},
+  file = {/home/user/Zotero/storage/LCLGKH6I/Williams et al. - 2009 - Roofline an insightful visual performance model for multicore architectures.pdf}
 }
