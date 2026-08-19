@@ -1,2 +1,281 @@
 \chapter{GPU Computing with CUDA, cuDNN, and cuBLAS}
 \label{ch:cuda}
+
+% ============================================================
+\section{Why GPUs Accelerate Convolutional Neural Networks}
+\label{sec:why-gpu}
+
+% [WRITE: bridge from Ch.2 close — CNN compute is dominated by convolution;
+%  a layer's cost is the product of its dimensions (Eq below), so a whole
+%  network is hundreds of millions of MACs per image, per batch, per epoch.
+%  Pose the question this section answers: why a GPU and not a CPU.
+%  No AlexNet re-cite.]
+A convolutional layer in a standard network easily performs hundreds of millions of multiply-accumulate (MAC) operations per image, a count that further increases with the number of epochs and the batch size. Approximately, the computational cost of a convolutional layer is the product of five quantities: the number of output channels, the number of input channels, the kernel area, and the height and width of the feature maps. The convolution operation is the dominant operation of a convolutional neural network. A graphics processing unit (GPU) offers several advantages for the convolution operation compared to a standard CPU.
+
+\begin{equation}
+	\label{eq:conv-macs}
+	\text{MACs}_{\text{layer}} = C_{\text{out}} \cdot C_{\text{in}} \cdot K^2 \cdot H_{\text{out}} \cdot W_{\text{out}}
+\end{equation}
+
+% [WRITE: define symbols — C_out, C_in, K, H_out, W_out. Ref Eq.]
+where $  C_{\text{out}}  $ is the number of output channels (the number of filters), $  C_{\text{in}}  $ is the number of input channels, $  K  $ is the kernel size, and $  H_{\text{out}}  $ and $  W_{\text{out}}  $ are the output feature map's dimensions.
+
+% [WRITE: arithmetic intensity — ops per byte moved from memory; high =
+%  compute-bound, low = memory-bound; conv and GEMM reuse data so they are
+%  compute-bound, which suits many-ALU hardware. \cite{nvidia_cuda_bestpractices}]
+The convolution operation exhibits high arithmetic intensity, meaning it performs many MAC operations per byte of data read from memory. Because the same data bytes are reused in many MAC operations, the real bottleneck is not memory or transfer bandwidth but the number of available arithmetic units (ALUs). This is what makes GPUs well-suited for convolution operations \cite{nvidia_cuda_bestpractices}.
+
+% [WRITE: data parallelism + CPU/GPU contrast — every output element is the
+%  same op on different data, independent; CPU optimises single-thread
+%  latency (caches, control), GPU optimises throughput (many ALUs, thousands
+%  of threads); CNNs match the GPU. Plant "throughput" and "SIMT".]
+The computation of convolution is highly data-parallel, meaning that the same operation is performed on different data to produce each output element, which are independent of one another. This is the main advantage of a GPU over a CPU, as the GPU has a much larger number of simpler arithmetic units designed to perform simple thread operations at once. A GPU is optimized for throughput, whereas a CPU is designed for latency, optimized to do a single-thread process faster with better memory latency and caching. So the GPU’s throughput-oriented design easily wins for an operation like convolution, and it will be discussed in more detail in the next subsection. The core differences of the GPU and the CPU are shown in Figure~\ref{fig:cpu-gpu}.
+  
+  \begin{figure}[H]
+  	\centering
+  	\begin{tikzpicture}[scale=0.7]
+  		% ===================== CPU =====================
+  		\node at (2, 5.3) {\small\textbf{CPU}};
+  		% outer chip border
+  		\draw[thick] (0,0) rectangle (4,5);
+  		% control unit
+  		\fill[blue!15] (0.2,3.6) rectangle (1.9,4.8);
+  		\node[font=\tiny, align=center] at (1.05,4.2) {Control};
+  		% a few large ALUs (cores)
+  		\foreach \x in {2.1,3.05} {
+  			\foreach \y in {3.6,2.45} {
+  				\fill[green!25] (\x,\y) rectangle (\x+0.85,\y+1.05);
+  			}
+  		}
+  		\node[font=\tiny] at (2.95,3.0) {ALU};
+  		% large cache
+  		\fill[orange!20] (0.2,0.2) rectangle (3.8,2.2);
+  		\node[font=\tiny] at (2,1.2) {Cache};
+  		
+  		% ===================== GPU =====================
+  		\node at (9, 5.3) {\small\textbf{GPU}};
+  		\draw[thick] (6,0) rectangle (12,5);
+  		% many small ALUs
+  		\foreach \x in {6.2,6.75,7.3,7.85,8.4,8.95,9.5,10.05,10.6,11.15} {
+  			\foreach \y in {2.6,3.15,3.7,4.25} {
+  				\fill[green!25] (\x,\y) rectangle (\x+0.45,\y+0.45);
+  			}
+  		}
+  		% small caches / control strip
+  		\foreach \x in {6.2,7.3,8.4,9.5,10.6} {
+  			\fill[blue!15] (\x,2.1) rectangle (\x+0.55,2.45);
+  		}
+  		% thin cache band at bottom
+  		\fill[orange!20] (6.2,0.2) rectangle (11.6,1.8);
+  		\node[font=\tiny] at (8.9,1.0) {Cache};
+  	\end{tikzpicture}
+  	\caption{A simplified comparison of CPU and GPU chip layouts. A CPU dedicates most of its area to a large cache and control logic, with a few powerful arithmetic units (ALUs) optimised for single-thread latency. A GPU dedicates its area to a large number of smaller arithmetic units optimised for parallel throughput.}
+  	\label{fig:cpu-gpu}
+  \end{figure}
+
+% [WRITE: transition — Sec~\ref{sec:gpu-arch} realises this in hardware,
+%  Sec~\ref{sec:cuda-model} exposes it, Sec~\ref{sec:cudnn} and
+%  Sec~\ref{sec:cublas} package the primitives the later chapter reimplements.]
+This chapter will cover the core idea of how GPUs benefit CNNs, focusing on the GPU architecture and why its hardware is ideal for maximum throughput in Section~\ref{sec:gpu-arch}. Then Section~\ref{sec:cuda-model} explores how the CUDA programming model helps the programmer access this GPU hardware, and Sections~\ref{sec:cudnn} and~\ref{sec:cublas} describe the cuDNN and cuBLAS libraries, which provide the core highly optimized routines for convolution and matrix multiplication operations and are used in this thesis’s code.
+
+\section{GPU Architecture}\label{sec:gpu-arch}
+
+% [WRITE: intro paragraph — this section explains the hardware behind the
+%  throughput of Sec 3.1; roadmap the four subsections.]
+This section provides the architecture of GPUs optimized for high throughput. The idea and design of the streaming multiprocessor are introduced as the main unit of a GPU, providing highly parallel thread functionality. This section will also cover how threads are grouped and work together, which is the mechanism responsible for low memory latency. The memory hierarchy will also be covered, which is important for understanding and writing well-optimized CUDA code.
+
+% ------------------------------------------------------------
+\subsection{The Throughput-Oriented Design}
+
+% [WRITE: para 1 — memory accesses cost hundreds of cycles; a CPU spends
+%  hardware avoiding the wait (caches, prediction); the fundamental problem.]
+The main problem of a typical processor is that reading data from the main memory is extremely time-consuming, taking hundreds of clock cycles. The way these processors solve this problem is by dedicating a large portion of their hardware to control logic and cache memories that keep recently and frequently used data close to the chip, avoiding the need to fetch it from main memory. This ensures that a single thread of execution can complete its process with as little delay as possible.
+
+% [WRITE: para 2 — the GPU's opposite approach: keep many more threads
+%  resident than can run; switch to ready threads when others stall; latency
+%  is hidden, not removed. \cite{nvidia_cuda_guide}]
+The GPU is designed to follow the opposite idea. It dedicates most of its hardware to arithmetic units, which allows a large number of threads resident on the chip. It groups them into larger blocks of threads, and each block can perform separate work in parallel within sequential clock cycles, meaning that when one group of thread stalls on memory the hardware switches to another free and ready block. This allows arithmetic units to remain busy at all times hiding memory latency. \cite{nvidia_cuda_guide}.
+
+% [WRITE: para 3 — this only works with abundant independent parallelism;
+%  convolution's thousands of independent outputs provide exactly that.]
+This idea of hiding latency behind many parallel threads only works if the operation performed involves a large amount of independent data that can be used in parallel to compute parallel output results. The convolution operation in convolutional neural networks is ideal for that kind of architecture because, as discussed previously, it involves millions of computations on parallel data, and the output values of feature maps can each be calculated independently from one another.
+
+% [WRITE: para 4 — restate the latency-vs-throughput contrast as the
+%  defining difference; forward-ref that the SM is the unit that holds
+%  these resident threads (next subsection).]
+A conventional processor, such as a central processing unit (CPU), is optimized for latency, meaning it is very efficient for single-thread operations. Its power shows in programs that require few threads with complex behavior. A GPU is optimized for throughput, where simple operations on large amounts of data can run in parallel. The hardware responsible for holding and controlling the threads of a GPU is the streaming multiprocessor, which is described in the next subsection.
+
+% ------------------------------------------------------------
+\subsection{Streaming Multiprocessors}
+
+% [WRITE: para 1 — the SM as the fundamental compute unit; a GPU is an
+%  array of SMs; each has its own ALUs (CUDA cores), registers, on-chip
+%  shared memory, and warp schedulers.]
+A GPU consists of many independent processing block called a Streaming Multiprocessor (SM). Each streaming multiprocessor contains the arithmetic units, known as CUDA cores, along with register files, fast on-chip memory, and control logic needed for scheduling instructions. These units are local to each SM, and a GPU contains multiple SMs, each located in parallel and working independently of the others, performing different work.
+
+% [WRITE: para 2 — thread blocks are assigned to SMs; an SM runs many
+%  blocks/threads concurrently; this is the hardware that holds the resident
+%  threads from the previous subsection.]
+The threads launched by a single program are organized into thread blocks. Each block belongs strictly to a single SM for the duration of its execution. Multiple thread blocks can be assigned to one SM. The memory of each SM, meaning the register file and the fast on-chip memory, is divided among the SM’s blocks, limiting the total number of thread blocks an SM can hold at once.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		sm/.style={draw, rounded corners, minimum width=0.85cm, minimum height=0.6cm, fill=blue!8, font=\tiny, align=center, inner sep=1pt},
+		core/.style={draw, minimum size=0.32cm, fill=green!30, inner sep=0pt},
+		mem/.style={draw, fill=orange!20, font=\scriptsize, align=center, inner sep=2pt},
+		reg/.style={draw, fill=yellow!25, font=\scriptsize, align=center, inner sep=2pt}
+		]
+		% ---- GPU outer box with a dense grid of SMs ----
+		\node[font=\small\bfseries] at (2.35, 4.7) {GPU};
+		\draw[thick] (-0.2,-0.3) rectangle (4.9,4.4);
+		\foreach \x in {0,...,4} {
+			\foreach \y in {0,...,5} {
+				\node[sm] at (\x*0.95+0.45, \y*0.68+0.15) {SM};
+			}
+		}
+		
+		% ---- arrow to the expanded SM ----
+		\draw[->, thick] (5.0,2) -- (5.9,2);
+		
+		% ---- expanded single SM ----
+		\node[font=\small\bfseries] at (8.7, 4.7) {Streaming Multiprocessor};
+		\draw[thick] (6.1,-0.3) rectangle (11.3,4.4);
+		
+		% CUDA cores grid
+		\node[font=\scriptsize] at (7.85,3.9) {CUDA cores};
+		\foreach \x in {0,...,5} {
+			\foreach \y in {0,1,2} {
+				\node[core] at (6.5+\x*0.42, 2.7+\y*0.42) {};
+			}
+		}
+		
+		% register file
+		\node[reg, minimum width=2.2cm] at (10.1,3.3) {Register file};
+		
+		% shared memory / L1
+		\node[mem, minimum width=2.2cm] at (10.1,2.3) {Shared memory\\/ L1};
+		
+		% warp scheduler / control
+		\node[mem, fill=red!12, minimum width=4.7cm] at (8.7,1.2) {Warp scheduler \& control};
+		
+		% registers/note line
+		\node[font=\scriptsize, align=center] at (8.7,0.3) {\dots one of many identical SMs};
+	\end{tikzpicture}
+	\caption{The streaming multiprocessor (SM) as the fundamental compute unit of a GPU. A GPU is an array of many SMs operating in parallel (left); the TITAN RTX used in this work contains 72 of them. Each SM (right) contains its own CUDA cores, register file, on-chip shared memory, and the scheduling logic that issues instructions to its resident threads.}
+	\label{fig:sm}
+\end{figure}
+
+% [WRITE: para 3 — ground in this thesis's hardware: NVIDIA TITAN RTX,
+%  TU102, Turing, compute capability 7.5, 24 GB, [SM count / CUDA cores per
+%  SM from the whitepaper]. \cite{nvidia_turing_whitepaper}]
+This thesis’s implementation uses the NVIDIA TITAN RTX device built on the TU102 processor of the Turing architecture with compute capability 7.5. This device contains 72 streaming multiprocessors, each having 64 CUDA cores for a total of 4{,}608 cores \cite{nvidia_turing_whitepaper}. It also comes with 24 GB of GDDR6 memory and a 384-bit bus, delivering about 672 GB/s of memory bandwidth. This makes it more than sufficient for the thesis’s network implementation, providing thousands of arithmetic units that can be organized for the convolution operation.
+
+% [WRITE: para 4 — closing: the SM is where the throughput design is
+%  realised; how its threads are actually scheduled is the warp (next).]
+The SM is, hence, the main unit that enforces the GPU's throughput design. It is the unit responsible for holding and assigning memory to the threads. The threads, despite being organized into blocks, have specific ways of scheduling and executing, enabling them to communicate within that block. Threads are organized within a block into smaller batches called warps, which are introduced in detail in the next subsection.
+
+% ------------------------------------------------------------
+\subsection{Warps and the SIMT Execution Model}
+
+% [WRITE: para 1 — threads are not scheduled individually; they are grouped
+%  into warps of 32; the warp is the true unit of execution.]
+Within a block of threads, the hardware groups them into a warp of 32 threads and schedules them. A warp as a whole is the true unit of execution, with every thread on that warp being managed together along with the other 31 belonging to that warp. This means that threads are not assigned to each arithmetic unit individually by the scheduler, but rather as groups. This group works together on the task step by step. 
+
+% [WRITE: para 2 — SIMT: all 32 threads issue the same instruction on
+%  different data in lockstep; contrast with SIMD briefly. \cite{nvidia_cuda_guide}]
+Each warp follows the SIMT (Single Instruction, Multiple Threads) model, meaning that the scheduler assigns one instruction to the warp, and all 32 threads work together in parallel to complete it, each on different data. This demonstrates the power of parallel computing by fetching a single instruction; 32 computations take place simultaneously on different data without accessing memory 32 times. This model closely resembles the older SIMD (Single Instruction Multiple Data) model. Still, the main improvement is that each thread has its own registers, making each thread practically independent while working together \cite{nvidia_cuda_guide}.
+
+% [WRITE: para 3 — warp schedulers on the SM keep multiple warps in flight
+%  and switch between them cheaply; this is the mechanism of latency hiding
+%  from 3.2.1.]
+  An SM can have one or more warp schedulers that control the selection of an available warp at each clock cycle. The latency-hiding functionality of the GPU stems from the fact that an SM holds many warps, and each clock cycle finds a new available one to assign work to.
+
+% [WRITE: para 4 — branch divergence: if threads in a warp take different
+%  paths, the paths serialise, hurting performance; a cost the programmer
+%  must consider. Optional figure.]
+As mentioned above, all 32 threads in a warp execute the same instructions and follow the same path of a program. A conditional branch, for example, an if/else statement, causes the threads of a warp to split into different program paths, with some executing a specific part and the rest another. This is called branch divergence and causes performance reductions as some threads remain idle inside the warp. This means that a warp performs best when all threads on the warp follow the same path from start to finish, and well-designed CUDA code should ensure that \cite{nvidia_cuda_guide}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		>={Stealth[round]},
+		th/.style={draw, minimum width=0.26cm, minimum height=0.45cm, inner sep=0pt, fill=green!25},
+		active/.style={->, green!50!black, thick},
+		idle/.style={->, gray!55, thick, dashed},
+		lbl/.style={font=\scriptsize},
+		tag/.style={font=\scriptsize, fill=white, inner sep=1.5pt}
+		]
+		% ---- warp: 32 boxes across the top ----
+		\node[lbl] at (4.65,5.9) {Warp (32 threads)};
+		\foreach \i in {0,...,31} {
+			\node[th] at (\i*0.30, 5.4) {};
+		}
+		
+		% ---- pre-branch: all active, flowing down ----
+		\foreach \i in {0,3,...,31} {
+			\draw[active] (\i*0.30, 5.1) .. controls (\i*0.30+0.13,4.7) and (\i*0.30-0.13,4.4) .. (\i*0.30,4.0);
+		}
+		\node[tag] at (7.6,4.5) {same instruction (all active)};
+		
+		% branch marker
+		\node[circle, draw, fill=blue!12, inner sep=1.6pt] at (4.65,3.75) {};
+		\node[tag] at (6.1,3.75) {branch};
+		
+		% ---- phase 1: Path A active (left), Path B idle (right) ----
+		\foreach \i in {0,3,...,15} {
+			\draw[active] (\i*0.30,3.5) .. controls (\i*0.30+0.13,3.1) and (\i*0.30-0.13,2.8) .. (\i*0.30,2.4);
+		}
+		\foreach \i in {16,19,...,31} {
+			\draw[idle] (\i*0.30,3.5) .. controls (\i*0.30+0.13,3.1) and (\i*0.30-0.13,2.8) .. (\i*0.30,2.4);
+		}
+		\node[tag, text=green!50!black] at (-1.4,2.9) {Path A runs};
+		\node[tag, text=gray] at (10.4,2.9) {Path B idle};
+		
+		% ---- phase 2: swap ----
+		\foreach \i in {0,3,...,15} {
+			\draw[idle] (\i*0.30,2.1) .. controls (\i*0.30+0.13,1.7) and (\i*0.30-0.13,1.4) .. (\i*0.30,1.0);
+		}
+		\foreach \i in {16,19,...,31} {
+			\draw[active] (\i*0.30,2.1) .. controls (\i*0.30+0.13,1.7) and (\i*0.30-0.13,1.4) .. (\i*0.30,1.0);
+		}
+		\node[tag, text=gray] at (-1.4,1.5) {Path A idle};
+		\node[tag, text=green!50!black] at (10.4,1.5) {Path B runs};
+		
+		% ---- reconverge ----
+		\foreach \i in {0,3,...,31} {
+			\draw[active] (\i*0.30,0.7) .. controls (\i*0.30+0.13,0.45) and (\i*0.30-0.13,0.25) .. (\i*0.30,0.0);
+		}
+		\node[tag] at (7.6,0.35) {reconverge};
+		
+		% time axis
+		\draw[->, gray] (11.6,5.4) -- (11.6,0.0);
+		\node[lbl, gray, rotate=-90] at (11.9,2.7) {time};
+	\end{tikzpicture}
+	\caption{Branch divergence within a warp. The warp of 32 threads (top) begins by executing the same instruction, shown by the arrows flowing downward together. At a divergent branch the warp splits: the hardware first runs Path A while the Path B threads sit idle (dashed), then runs Path B while the Path A threads sit idle, before the threads reconverge. Because the two paths execute one after the other rather than together, a divergent warp takes longer than one whose threads all follow the same path.}
+	\label{fig:divergence}
+\end{figure}
+
+% ------------------------------------------------------------
+\subsection{The Memory Hierarchy}
+
+% [WRITE: para 1 — intro the hierarchy: registers, shared/L1, L2, global;
+%  a trade-off of capacity vs latency vs bandwidth. Figure: memory pyramid.]
+
+% [WRITE: para 2 — registers (per-thread, fastest, smallest) and global
+%  memory (DRAM, largest, slowest, hundreds of cycles).]
+
+% [WRITE: para 3 — shared memory: on-chip, per-block, programmer-managed
+%  scratchpad, much faster than global; L1/L2 caches.]
+
+% [WRITE: para 4 — coalesced global access: threads in a warp reading
+%  contiguous addresses get combined into one transaction; access pattern
+%  dominates bandwidth. \cite{nvidia_cuda_bestpractices}]
+
+% [WRITE: para 5 — tie back to arithmetic intensity (3.1): fast on-chip
+%  memory lets data be reused without re-reading DRAM; forward-ref tiling
+%  (3.3) and the custom kernels as the payoff. \cite{nvidia_cuda_guide}]
+
+\section{The CUDA Programming Model}\label{sec:cuda-model}
+\section{cuDNN: Deep Learning Primitives}\label{sec:cudnn}
+\section{cuBLAS and GEMM for Fully-Connected Layers}\label{sec:cublas}
