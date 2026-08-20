@@ -194,7 +194,7 @@ Each warp follows the SIMT (Single Instruction, Multiple Threads) model, meaning
 % [WRITE: para 4 — branch divergence: if threads in a warp take different
 %  paths, the paths serialise, hurting performance; a cost the programmer
 %  must consider. Optional figure.]
-As mentioned above, all 32 threads in a warp execute the same instructions and follow the same path of a program. A conditional branch, for example, an if/else statement, causes the threads of a warp to split into different program paths, with some executing a specific part and the rest another. This is called branch divergence and causes performance reductions as some threads remain idle inside the warp. This means that a warp performs best when all threads on the warp follow the same path from start to finish, and well-designed CUDA code should ensure that \cite{nvidia_cuda_guide}.
+As mentioned above, all 32 threads in a warp execute the same instructions and follow the same path of a program. A conditional branch, for example, an if/else statement, causes the threads of a warp to split into different program paths, with some executing a specific part and the rest another. This is called branch divergence and causes performance reductions as some threads remain idle inside the warp. This means that a warp performs best when all threads on the warp follow the same path from start to finish, and well-designed CUDA code should ensure that \cite{nvidia_cuda_guide}.This concept is illustrated in Figure~\ref{fig:divergence}.
 
 \begin{figure}[H]
 	\centering
@@ -261,20 +261,51 @@ As mentioned above, all 32 threads in a warp execute the same instructions and f
 
 % [WRITE: para 1 — intro the hierarchy: registers, shared/L1, L2, global;
 %  a trade-off of capacity vs latency vs bandwidth. Figure: memory pyramid.]
+Memory on a GPU is split into multiple levels, each with varying capacities and speeds. Also, each memory level varies in how it is shared across the threads. Each thread can have its own registers, which are small in capacity but extremely fast; on the other hand, a large global memory exists that is shared across all the device but is very slow. The general rule is that the faster the memory, the smaller its capacity. Proficient CUDA code should be designed to take advantage of this hierarchy, meaning that frequently used data should be stored in the fastest memory available. The main memory levels in the hierarchy, from slowest to fastest, are: global memory, the L2 cache, the L1 cache, shared memory, and registers. This memory hierarchy is shown in Figure~\ref{fig:memhierarchy}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[font=\small, scale=1.25]
+		% Apex (4.5,4.5); base y=0.4; half-width 0 -> 3.3 over 4 equal bands.
+		% Half-widths at each boundary: 0, 0.825, 1.65, 2.475, 3.3
+		% Registers (triangle tip)
+		\fill[red!25]    (4.5,4.5) -- (5.325,3.475) -- (3.675,3.475) -- cycle;
+		\node[font=\footnotesize] at (4.5,3.68) {Registers};
+		% Shared / L1
+		\fill[orange!25] (3.675,3.475) -- (5.325,3.475) -- (6.15,2.45) -- (2.85,2.45) -- cycle;
+		\node at (4.5,2.95) {Shared / L1};
+		% L2 cache
+		\fill[yellow!30] (2.85,2.45) -- (6.15,2.45) -- (6.975,1.425) -- (2.025,1.425) -- cycle;
+		\node at (4.5,1.94) {L2 cache};
+		% Global memory (DRAM)
+		\fill[blue!15]   (2.025,1.425) -- (6.975,1.425) -- (7.8,0.4) -- (1.2,0.4) -- cycle;
+		\node at (4.5,0.91) {Global memory (DRAM)};
+		
+		% axis arrows — symmetric about x=4.5
+		\draw[->, thick] (0.4,0.4) -- (0.4,4.5) node[midway, left, rotate=90, yshift=8pt] {faster, smaller};
+		\draw[->, thick] (8.6,4.5) -- (8.6,0.4) node[midway, right, rotate=-90, yshift=8pt] {larger, slower};
+	\end{tikzpicture}
+	\caption{The GPU memory hierarchy. Memory closer to the arithmetic units (top) is faster but smaller and more private; memory further away (bottom) is larger but slower and more widely shared. Registers are private to each thread, shared memory and L1 are on-chip and shared within a block, the L2 cache is shared across the device, and global memory is the large off-chip DRAM.}
+	\label{fig:memhierarchy}
+\end{figure}
 
 % [WRITE: para 2 — registers (per-thread, fastest, smallest) and global
 %  memory (DRAM, largest, slowest, hundreds of cycles).]
+  The fastest are the registers, which are closest to the arithmetic units, enabling extremely fast access. They are private to each thread, holding the values used for computation at the time. The slowest is the global memory, where all data is initially stored and is accessible to every thread. Accessing the global memory takes many clock cycles. Registers are few compared to the total number of threads, and they are divided among them. 
 
 % [WRITE: para 3 — shared memory: on-chip, per-block, programmer-managed
 %  scratchpad, much faster than global; L1/L2 caches.]
+  Between the registers and the global memory lies the shared memory, which is on-chip to the streaming multiprocessor, making it much faster than the global memory. The programmer can manually access shared memory, which can be accessed by all threads in a single thread block. On the Turing architecture, each streaming multiprocessor holds a combined 96KB block, of which up to 64KB can be used as shared memory for a thread block, and the remainder serves as L1 cache memory. An L2 cache memory of 6MB is also present, caching frequently used data from the global memory.
 
 % [WRITE: para 4 — coalesced global access: threads in a warp reading
 %  contiguous addresses get combined into one transaction; access pattern
 %  dominates bandwidth. \cite{nvidia_cuda_bestpractices}]
+The way the data are stored in global memory is as important as the memory’s latency because global memory is read in fixed-size blocks. This means that the ideal is for the data used by a warp to be neighboring in memory, resulting in fewer memory transfers. This is known as coalescing, taking full advantage of the available memory bandwidth. The final performance is greatly influenced by how the data are stored in memory and how the threads are mapped to it \cite{nvidia_cuda_bestpractices}.
 
 % [WRITE: para 5 — tie back to arithmetic intensity (3.1): fast on-chip
 %  memory lets data be reused without re-reading DRAM; forward-ref tiling
 %  (3.3) and the custom kernels as the payoff. \cite{nvidia_cuda_guide}]
+  The technique of loading a block of data into faster shared memory and reusing it many times across multiple computations is known as tiling. Tiling is one of the ways the arithmetic intensity discussed at the start of this chapter can be raised, improving speed and performance across operations like convolution. Tiling will be examined further in the next section, as it is the core idea behind the custom convolution kernels for this thesis’s phase two \cite{nvidia_cuda_guide}.
 
 \section{The CUDA Programming Model}\label{sec:cuda-model}
 \section{cuDNN: Deep Learning Primitives}\label{sec:cudnn}
