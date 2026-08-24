@@ -94,7 +94,7 @@ The main problem of a typical processor is that reading data from the main memor
 % [WRITE: para 2 — the GPU's opposite approach: keep many more threads
 %  resident than can run; switch to ready threads when others stall; latency
 %  is hidden, not removed. \cite{nvidia_cuda_guide}]
-The GPU is designed to follow the opposite idea. It dedicates most of its hardware to arithmetic units, which allows a large number of threads resident on the chip. It groups them into larger blocks of threads, and each block can perform separate work in parallel within sequential clock cycles, meaning that when one group of thread stalls on memory the hardware switches to another free and ready block. This allows arithmetic units to remain busy at all times hiding memory latency. \cite{nvidia_cuda_guide}.
+The GPU is designed to follow the opposite idea. It dedicates most of its hardware to arithmetic units, which allows a large number of threads resident on the chip. It groups them into larger blocks of threads, and each block can perform separate work in parallel within sequential clock cycles, meaning that when one group of thread stalls on memory the hardware switches to another free and ready block. This allows arithmetic units to remain busy at all times hiding memory latency \cite{nvidia_cuda_guide}.
 
 % [WRITE: para 3 — this only works with abundant independent parallelism;
 %  convolution's thousands of independent outputs provide exactly that.]
@@ -111,7 +111,7 @@ A conventional processor, such as a central processing unit (CPU), is optimized 
 % [WRITE: para 1 — the SM as the fundamental compute unit; a GPU is an
 %  array of SMs; each has its own ALUs (CUDA cores), registers, on-chip
 %  shared memory, and warp schedulers.]
-A GPU consists of many independent processing block called a Streaming Multiprocessor (SM). Each streaming multiprocessor contains the arithmetic units, known as CUDA cores, along with register files, fast on-chip memory, and control logic needed for scheduling instructions. These units are local to each SM, and a GPU contains multiple SMs, each located in parallel and working independently of the others, performing different work.
+A GPU consists of many independent processing blocks called a Streaming Multiprocessor (SM). Each streaming multiprocessor contains the arithmetic units, known as CUDA cores, along with register files, fast on-chip memory, and control logic needed for scheduling instructions. These units are local to each SM, and a GPU contains multiple SMs, each located in parallel and working independently of the others, performing different work, as shown in Figure~\ref{fig:sm}.
 
 % [WRITE: para 2 — thread blocks are assigned to SMs; an SM runs many
 %  blocks/threads concurrently; this is the hardware that holds the resident
@@ -194,7 +194,7 @@ Each warp follows the SIMT (Single Instruction, Multiple Threads) model, meaning
 % [WRITE: para 4 — branch divergence: if threads in a warp take different
 %  paths, the paths serialise, hurting performance; a cost the programmer
 %  must consider. Optional figure.]
-As mentioned above, all 32 threads in a warp execute the same instructions and follow the same path of a program. A conditional branch, for example, an if/else statement, causes the threads of a warp to split into different program paths, with some executing a specific part and the rest another. This is called branch divergence and causes performance reductions as some threads remain idle inside the warp. This means that a warp performs best when all threads on the warp follow the same path from start to finish, and well-designed CUDA code should ensure that \cite{nvidia_cuda_guide}.This concept is illustrated in Figure~\ref{fig:divergence}.
+As mentioned above, all 32 threads in a warp execute the same instructions and follow the same path of a program. A conditional branch, for example, an if/else statement, causes the threads of a warp to split into different program paths, with some executing a specific part and the rest another. This is called branch divergence and causes performance reductions as some threads remain idle inside the warp. This means that a warp performs best when all threads on the warp follow the same path from start to finish, and well-designed CUDA code should ensure that \cite{nvidia_cuda_guide}. This concept is illustrated in Figure~\ref{fig:divergence}.
 
 \begin{figure}[H]
 	\centering
@@ -261,7 +261,7 @@ As mentioned above, all 32 threads in a warp execute the same instructions and f
 
 % [WRITE: para 1 — intro the hierarchy: registers, shared/L1, L2, global;
 %  a trade-off of capacity vs latency vs bandwidth. Figure: memory pyramid.]
-Memory on a GPU is split into multiple levels, each with varying capacities and speeds. Also, each memory level varies in how it is shared across the threads. Each thread can have its own registers, which are small in capacity but extremely fast; on the other hand, a large global memory exists that is shared across all the device but is very slow. The general rule is that the faster the memory, the smaller its capacity. Proficient CUDA code should be designed to take advantage of this hierarchy, meaning that frequently used data should be stored in the fastest memory available. The main memory levels in the hierarchy, from slowest to fastest, are: global memory, the L2 cache, the L1 cache, shared memory, and registers. This memory hierarchy is shown in Figure~\ref{fig:memhierarchy}.
+Memory on a GPU is split into multiple levels, each with varying capacities and speeds. Also, each memory level varies in how it is shared across the threads. Each thread can have its own registers, which are small in capacity but extremely fast; on the other hand, a large global memory exists that is shared across the whole device but is very slow. The general rule is that the faster the memory, the smaller its capacity. Proficient CUDA code should be designed to take advantage of this hierarchy, meaning that frequently used data should be stored in the fastest memory available. The main memory levels in the hierarchy, from slowest to fastest, are: global memory, the L2 cache, the L1 cache, shared memory, and registers. This memory hierarchy is shown in Figure~\ref{fig:memhierarchy}.
 
 \begin{figure}[H]
 	\centering
@@ -295,7 +295,7 @@ Memory on a GPU is split into multiple levels, each with varying capacities and 
 
 % [WRITE: para 3 — shared memory: on-chip, per-block, programmer-managed
 %  scratchpad, much faster than global; L1/L2 caches.]
-  Between the registers and the global memory lies the shared memory, which is on-chip to the streaming multiprocessor, making it much faster than the global memory. The programmer can manually access shared memory, which can be accessed by all threads in a single thread block. On the Turing architecture, each streaming multiprocessor holds a combined 96KB block, of which up to 64KB can be used as shared memory for a thread block, and the remainder serves as L1 cache memory. An L2 cache memory of 6MB is also present, caching frequently used data from the global memory.
+  Between the registers and the global memory lies the shared memory, which is on-chip to the streaming multiprocessor, making it much faster than the global memory. The programmer can manually access shared memory, which can be accessed by all threads in a single thread block. On the Turing architecture, each streaming multiprocessor holds a combined 96 KB block, of which up to 64 KB can be used as shared memory for a thread block, and the remainder serves as L1 cache memory. An L2 cache memory of 6 MB is also present, caching frequently used data from the global memory.
 
 % [WRITE: para 4 — coalesced global access: threads in a warp reading
 %  contiguous addresses get combined into one transaction; access pattern
@@ -308,5 +308,167 @@ The way the data are stored in global memory is as important as the memory’s l
   The technique of loading a block of data into faster shared memory and reusing it many times across multiple computations is known as tiling. Tiling is one of the ways the arithmetic intensity discussed at the start of this chapter can be raised, improving speed and performance across operations like convolution. Tiling will be examined further in the next section, as it is the core idea behind the custom convolution kernels for this thesis’s phase two \cite{nvidia_cuda_guide}.
 
 \section{The CUDA Programming Model}\label{sec:cuda-model}
+
+% [WRITE: intro — the previous section described the hardware; this section
+%  describes how CUDA lets the programmer use it. Roadmap: kernels and the
+%  thread/block/grid hierarchy, how threads are mapped to data, shared memory
+%  and synchronisation, and tiling.]
+The previous section covered the basic hardware of a GPU, such as streaming multiprocessors and memory, and how it is organized. This section will focus on the CUDA programming model, which extends the C++ programming language with the functionality needed to control parallel computation on the GPU. The way threads are organized into grids and blocks, how a kernel launches them, how an individual thread is mapped to data, and how threads synchronize and use shared memory will all be covered in detail in this section.
+
+% ------------------------------------------------------------
+\subsection{Kernels, Threads, Blocks, and Grids}
+
+% [WRITE: para 1 — CUDA extends C++; a kernel is a function that runs on the
+%  GPU, launched by the host (CPU), executed by many threads at once.]
+The main idea the CUDA programming model adds is the kernel, which is a function executed on the device, which is the name of the GPU in CUDA. A kernel is launched from the host, which is the CPU. When a kernel is launched, it is executed in parallel by multiple threads, each running the same kernel code on different data.
+
+% [WRITE: para 2 — the three-level hierarchy: threads grouped into blocks,
+%  blocks into a grid; the programmer chooses the dimensions at launch.]
+The threads that are executed when a kernel is launched are organized first into groups called thread blocks, and then into a grid of thread blocks, which can be one-, two-, or three-dimensional. The spatial dimensions of the grid can be chosen, and it is generally advised to match the shape of the data. This means that for a two-dimensional image, the logical selection would be a two-dimensional grid. The number of threads per block and the total number of blocks are selected by the programmer at the kernel launch.
+
+% [WRITE: para 3 — how the hierarchy maps to hardware: a block runs on one
+%  SM, its threads split into warps; the grid's blocks are distributed across
+%  the SMs. Ties back to 3.2. Figure: grid/block/thread. \cite{nvidia_cuda_guide}]
+Each thread block is mapped entirely onto a single streaming multiprocessor. The thread blocks of a grid can be distributed across multiple streaming multiprocessors, allowing each block to perform tasks in parallel. Blocks are scheduled to these multiprocessors independently, in no particular order. This organization is illustrated on Figure~\ref{fig:grid} \cite{nvidia_cuda_guide}.
+  
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[font=\scriptsize,
+		blk/.style={draw, fill=blue!8, minimum width=1.4cm, minimum height=1.1cm},
+		th/.style={draw, fill=green!25, minimum size=0.28cm, inner sep=0pt}
+		]
+		% ---- Grid (left): array of blocks ----
+		\node[font=\small\bfseries] at (2.1,3.9) {Grid};
+		\draw[thick] (-0.1,-0.2) rectangle (4.3,3.4);
+		\foreach \x in {0,1,2} {
+			\foreach \y in {0,1} {
+				\node[blk] at (\x*1.4+0.7, \y*1.4+0.95) {Block};
+			}
+		}
+		% highlight one block
+		\draw[thick, red] (0.0,0.4) rectangle (1.4,1.5);
+		
+		% ---- arrow ----
+		\draw[->, thick] (4.5,1.6) -- (5.6,1.6);
+		
+		% ---- one Block expanded (right): grid of threads ----
+		\node[font=\small\bfseries] at (8.6,3.9) {Thread block};
+		\draw[thick, red] (5.9,-0.2) rectangle (11.3,3.4);
+		\foreach \x in {0,...,7} {
+			\foreach \y in {0,...,4} {
+				\node[th] at (6.3+\x*0.6, 0.3+\y*0.6) {};
+			}
+		}
+		\node at (8.6,-0.55) {threads};
+	\end{tikzpicture}
+	\caption{The CUDA thread hierarchy. A kernel launch creates a grid of thread blocks (left); each block contains many threads arranged in up to three dimensions (right, one block expanded). Each block is assigned to a single streaming multiprocessor, and its threads are executed in warps.}
+	\label{fig:grid}
+\end{figure}
+
+% [WRITE: para 4 — built-in index variables threadIdx, blockIdx, blockDim,
+%  gridDim; each thread uses them to know which piece of data it handles.
+%  Sets up the next subsection.]
+The kernel is the function that contains the code that every thread runs simultaneously, as mentioned above. For this to work, every thread should know which part of the data it is responsible for. CUDA provides built-in variables that help index every thread in a thread block and every thread block in a grid. From these variables, a unique index is calculated to ensure that each thread receives an isolated, independent portion of the data. The naming and functionality of these variables, and the calculation of the index, will be covered in the next subsection.
+
+% ------------------------------------------------------------
+\subsection{Mapping Threads to Data}
+
+% [WRITE: para 1 — the built-in variables: threadIdx (thread's position in
+%  block), blockIdx (block's position in grid), blockDim (block size),
+%  gridDim (grid size). Each is a struct with .x/.y/.z components.]
+The CUDA programming model provides these built-in variables for every kernel. \code{threadIdx} gives the position of the thread inside its thread block. \code{blockIdx} returns the position of that block within the block grid. \code{blockDim} gives the size of the block, meaning the number of threads. Respectively, \code{gridDim} returns the size of the grid, meaning the number of blocks within it. Each of these variables is a structure with \code{.x}, \code{.y}, and \code{.z} components that match the dimensions (x, y, or z axis) along which the blocks or threads are arranged, so that the exact spatial position can be determined.
+
+% [WRITE: para 2 — the canonical 1-D global index formula
+%  blockIdx.x*blockDim.x + threadIdx.x; explain each term; give the code.]
+The index of each thread, in the one-dimensional case, is obtained by the following expression:
+\begin{lstlisting}[style=cuda]
+	int idx = blockIdx.x * blockDim.x + threadIdx.x;
+\end{lstlisting}
+The term \code{blockIdx.x * blockDim.x} computes the number of threads in all the blocks that come before the current one, which is the index where the current block begins. Adding the term \code{threadIdx.x} then selects the individual thread within that block, so that every thread in the grid is mapped to a distinct index.
+
+% [WRITE: para 3 — the bounds check: total threads launched usually exceeds
+%  data size (block size must divide evenly), so a guard "if (idx < N)"
+%  prevents out-of-range threads writing. Why it matters.]
+The number of threads launched from a kernel is usually larger than the amount of data to be processed. This happens because the total number of threads per block is fixed, and, naturally, the right number of thread blocks is launched so that the threads are sufficient to cover all the data. This leaves some threads with indices beyond the scope of the calculation, so those threads must remain idle and not contribute to the process. To prevent these threads from reading or writing to memory, the programmer usually adds a bounds check that allows only the valid threads to proceed. Without this check, the extra remaining threads would access memory outside the intended data, producing memory errors or incorrect results.
+\begin{lstlisting}[style=cuda]
+	if (idx < N) {
+		// process element idx
+	}
+\end{lstlisting}
+
+% [WRITE: para 4 — the 2-D extension for images/feature maps: an x index
+%  and a y index computed the same way; ties to conv where each thread
+%  computes one output pixel. Forward-ref this is the pattern the thesis's
+%  kernels use.]
+For calculations involving images, such as convolution, which produces two-dimensional feature maps, the \code{.x} and \code{.y} components of the built-in variables are used, which help each thread compute one index along the x (horizontal) and another along the y (vertical) axes. Together, the two indices map each thread to a single output element of the feature map. This idea is used by the custom convolution kernels developed later in this thesis.
+
+% ------------------------------------------------------------
+\subsection{Shared Memory and Thread Synchronization}
+
+% [WRITE: para 1 — recall shared memory from 3.2.4: on-chip, per-block,
+%  fast, programmer-managed; declared with __shared__. Threads in a block
+%  cooperate through it — one thread writes, another reads.]
+As described above, shared memory is a small on-chip region of memory that is private to each launched thread block, meaning all threads in that block can access it. The programmer controls it when writing the kernel using the keyword \code{\_\_shared\_\_}. The main use case for shared memory is thread cooperation and communication, since a thread can write to it and another can read from it, enabling data exchange.
+
+% [WRITE: para 2 — the hazard: threads in a block run concurrently and NOT
+%  in step (different warps progress at different rates), so if one thread
+%  reads a shared value before another has written it, the result is wrong.
+%  Need a barrier.]
+Shared memory, which enables threads to communicate, introduces a hazard. Threads run in warps, and different warps may progress in the program at different rates, meaning that at any moment during kernel execution, some threads may be ahead of others. This can easily cause errors, such as a thread reading false or undefined data from memory if the thread responsible for writing to it has not yet completed its process. A mechanism is needed to ensure that all threads are synchronized when reading and writing from shared memory.
+
+% [WRITE: para 3 — __syncthreads() is a barrier: every thread in the block
+%  waits there until all have arrived; guarantees all prior shared writes
+%  are visible before any thread proceeds.]
+This mechanism is a barrier command, which in CUDA is called \code{\_\_syncthreads()}. It mandates that all threads that reach that call point in the code wait for every other thread to reach that point, and then all the threads are allowed to continue together again. Placing a \code{\_\_syncthreads()} call between writing and reading to shared memory ensures that the problem described above is avoided. If just one thread does not reach the \code{\_\_syncthreads()} point, all the remaining threads wait there indefinitely.
+
+% [WRITE: para 4 — worked example: parallel reduction (summing an array).
+%  Load into shared memory, then repeatedly halve — each step half the
+%  threads add a partner element, sync between steps. Give the kernel.
+%  Note this is the pattern the thesis uses (mean reduction). Forward-ref
+%  tiling next.]
+A very common use case for shared memory and \code{\_\_syncthreads()} is a parallel reduction kernel in which a final result, such as a sum, is calculated in parallel by the many threads of a block. The values are initially loaded from the large global memory into shared memory using the keyword \code{\_\_shared\_\_}. Each launched thread corresponds to one data value, and at every step the block halves the number of active threads by adding a value from the inactive half to the active portion. At the end, the total sum result is at index zero, which is the thread that was mapped to it. A \code{\_\_syncthreads()} call after each step ensures proper synchronization, as discussed above. The code snippet below, taken from this thesis’s implementation, showcases these two functionalities.
+
+\begin{lstlisting}[style=cuda]
+	extern __shared__ float sdata[];
+	int tid = threadIdx.x;
+	
+	// Load elements from global memory into shared memory
+	sdata[tid] = (tid < batch_size) ? in[tid] : 0.0f;
+	__syncthreads();
+	
+	// Tree reduction in shared memory
+	for (int s = blockDim.x / 2; s > 0; s >>= 1) {
+		if (tid < s) {
+			sdata[tid] += sdata[tid + s];
+		}
+		__syncthreads();
+	}
+	
+	if (tid == 0) {
+		out_sum[0] = sdata[0] / batch_size;
+	}
+\end{lstlisting}
+
+% ------------------------------------------------------------
+\subsection{Tiling}
+
+% [WRITE: para 1 — the problem tiling solves: naive kernels read the same
+%  data from slow global memory many times; recall arithmetic intensity
+%  from 3.1 — this wastes bandwidth and leaves it memory-bound.]
+
+% [WRITE: para 2 — the idea: partition the data into tiles; each block
+%  loads its tile from global memory into shared memory ONCE, syncs, then
+%  all threads reuse it many times from fast shared memory. Sync again
+%  before loading the next tile.]
+
+% [WRITE: para 3 — why it works: reuse raises effective arithmetic
+%  intensity (3.1) — each global load now feeds many operations; the
+%  computation shifts from memory-bound toward compute-bound. Figure.]
+
+% [WRITE: para 4 — tie to convolution and Phase 2: conv reuses input
+%  values heavily (neighbouring outputs share input pixels), so it tiles
+%  well; this is the core technique behind the custom kernels developed
+%  later. \cite{nvidia_cuda_bestpractices}]
+
 \section{cuDNN: Deep Learning Primitives}\label{sec:cudnn}
 \section{cuBLAS and GEMM for Fully-Connected Layers}\label{sec:cublas}
