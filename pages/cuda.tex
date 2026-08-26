@@ -455,20 +455,165 @@ A very common use case for shared memory and \code{\_\_syncthreads()} is a paral
 % [WRITE: para 1 — the problem tiling solves: naive kernels read the same
 %  data from slow global memory many times; recall arithmetic intensity
 %  from 3.1 — this wastes bandwidth and leaves it memory-bound.]
+The main problem of a standard naive kernel is the bottleneck between memory and computing capability. A naive kernel fetches the data it needs from global memory, which, as explained earlier, is slow. When many threads need to access the same values, repeated use of global memory becomes a bottleneck and degrades performance. A naive kernel spends most of its runtime waiting for data from memory rather than computing.
 
 % [WRITE: para 2 — the idea: partition the data into tiles; each block
 %  loads its tile from global memory into shared memory ONCE, syncs, then
 %  all threads reuse it many times from fast shared memory. Sync again
 %  before loading the next tile.]
+Tiling is the technique that solves this bottleneck. The idea is that data is divided into smaller blocks, called tiles, with one thread block responsible for each tile. These tiles are initially loaded from global memory into shared memory by the threads in the thread block. Then a \code{\_\_syncthreads()} call is issued to ensure that all data from the tile has been successfully transferred before proceeding. This way, repeated access to the data from the tile becomes faster by using shared memory rather than global memory. A \code{\_\_syncthreads()} further ensures that every thread has finished its work with this tile before loading the next. 
 
 % [WRITE: para 3 — why it works: reuse raises effective arithmetic
 %  intensity (3.1) — each global load now feeds many operations; the
 %  computation shifts from memory-bound toward compute-bound. Figure.]
+Tiling directly causes a sharp increase in arithmetic intensity because a data value is now read once from global memory, and the number of arithmetic operations on that value increases without waiting for memory transfer bandwidth. The real bottleneck now is the number of arithmetic units, where GPUs excel. This pattern is illustrated in Figure~\ref{fig:tiling}.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[font=\scriptsize, >={Stealth[round]}]
+		% ---- global memory (left) ----
+		\node[font=\small\bfseries] at (1.6,4.4) {Global memory};
+		\draw[thick] (0,0) rectangle (3.2,3.8);
+		% grid of cells
+		\foreach \x in {0,...,7} {
+			\foreach \y in {0,...,9} {
+				\draw[gray!40] (\x*0.4,\y*0.38) rectangle (\x*0.4+0.4,\y*0.38+0.38);
+			}
+		}
+		% highlight one tile
+		\fill[blue!20] (0,2.28) rectangle (1.6,3.8);
+		\foreach \x in {0,...,3} {
+			\foreach \y in {6,...,9} {
+				\draw[gray!50] (\x*0.4,\y*0.38) rectangle (\x*0.4+0.4,\y*0.38+0.38);
+			}
+		}
+		\node[font=\tiny] at (0.8,3.9) {tile};
+		
+		% ---- arrow: load once ----
+		\draw[->, thick, blue!60!black] (3.4,3.0) -- (5.0,3.0)
+		node[midway, above, font=\tiny, align=center] {load once};
+		
+		% ---- shared memory (middle) ----
+		\node[font=\small\bfseries] at (6.3,4.4) {Shared memory};
+		\fill[blue!20] (5.2,2.4) rectangle (7.4,3.6);
+		\foreach \x in {0,...,3} {
+			\foreach \y in {0,...,2} {
+				\draw[gray!50] (5.2+\x*0.55,2.4+\y*0.4) rectangle (5.2+\x*0.55+0.55,2.4+\y*0.4+0.4);
+			}
+		}
+		
+		% ---- arrows: reuse many times ----
+		\foreach \yy in {1.6,1.1,0.6} {
+			\draw[->, thick, green!50!black] (6.3,2.3) -- (6.3,\yy+0.15);
+		}
+		\node[font=\tiny, green!50!black, align=center] at (8.4,1.1) {reused many times\\by the block's threads};
+		
+		% ---- threads (bottom) ----
+		\node[font=\small\bfseries] at (6.3,-0.2) {Threads};
+		\foreach \x in {0,...,5} {
+			\node[draw, fill=green!25, minimum size=0.3cm, inner sep=0pt] at (5.0+\x*0.55,0.3) {};
+		}
+	\end{tikzpicture}
+	\caption{The tiling pattern. A block loads one tile of data from slow global memory into fast shared memory a single time (blue arrow); the threads of the block then read the tile from shared memory many times as they compute (green arrows), rather than repeatedly accessing global memory. This reuse raises the arithmetic intensity of the computation.}
+	\label{fig:tiling}
+\end{figure}	
 
 % [WRITE: para 4 — tie to convolution and Phase 2: conv reuses input
 %  values heavily (neighbouring outputs share input pixels), so it tiles
 %  well; this is the core technique behind the custom kernels developed
 %  later. \cite{nvidia_cuda_bestpractices}]
+Convolution is an operation that can greatly benefit from tiling, since the input image data is reused frequently. Neighboring output pixels in a feature map are computed from input image pixels that heavily overlap, so the same values are reused. Tiling loads a small region of the input data into shared memory and repeatedly uses that region until all necessary computations for the output feature map are complete. This technique is used in the custom convolution kernels developed later in this thesis \cite{nvidia_cuda_bestpractices}.
 
 \section{cuDNN: Deep Learning Primitives}\label{sec:cudnn}
+
+% [WRITE: intro — the previous sections showed how to write kernels by
+%  hand; cuDNN is NVIDIA's library of ready-made, highly optimised deep
+%  learning primitives, so most programs use it instead of writing their
+%  own. This section covers what it abstracts and how it selects algorithms.]
+The previous section introduced the CUDA programming model and how a programmer can manually launch a function of code designed to run in parallel called a kernel. For deep learning and its standard operations, NVIDIA introduced a library of ready-made, highly optimized implementations. This library is cuDNN, and this section will cover the core ideas and processes it optimizes, as well as how it chooses the different algorithms available for its implementations (mainly convolution).
+
+% ------------------------------------------------------------
+\subsection{What cuDNN Abstracts}
+
+% [WRITE: para 1 — cuDNN is a GPU-accelerated library of primitives for
+%  deep learning (convolution, pooling, activation, softmax, normalisation);
+%  written and tuned by NVIDIA; analogous to BLAS for linear algebra.
+%  \cite{chetlur2014cudnn}]
+Writing CUDA kernels for standard operations in a convolutional neural network can quickly become demanding and difficult to implement. For that reason, cuDNN, a GPU-accelerated library of primitives for deep neural networks, has become the standard. It contains highly optimized implementations of standard neural network operations, such as convolution for CNNs, pooling, softmax, and activation functions. It is very similar to cuBLAS, which is a GPU-accelerated library for standard linear algebra \cite{chetlur2014cudnn}.
+
+% [WRITE: para 2 — why it exists: writing fast kernels by hand is difficult
+%  and must be redone for each new GPU; a vendor library provides portable,
+%  optimised implementations so frameworks don't reimplement them.
+%  \cite{chetlur2014cudnn}]
+Writing a custom CUDA kernel requires that the code be highly specific to the hardware. For that reason, every deep learning framework running on CUDA has to implement each operation again for new hardware if it changes. By using a shared library such as cuDNN, a standard implementation ensures that, for each piece of hardware, the best possible implementation is used and the same commands are followed to achieve the same result. This results in high performance with the least effort \cite{chetlur2014cudnn}.
+
+% [WRITE: para 3 — how it's used: the programmer describes tensors and
+%  operations through descriptors (data type, dimensions, layout such as
+%  NCHW), then calls a primitive; cuDNN handles the kernel internally.
+%  \cite{nvidia_cudnn_docs}]
+The way cuDNN works is by first describing the data through descriptors, which capture important properties such as data type, tensor dimensions, and memory layout. For a four-dimensional tensor, the common layout is NCHW, meaning batch, channel, height, width. After describing the data and the operation in descriptors, the program calls the appropriate cuDNN routine, which then selects the appropriate CUDA kernel without requiring the programmer to write or specify it \cite{nvidia_cudnn_docs}.
+
+% [WRITE: para 4 — this thesis's Phase 1 baseline uses cuDNN for the
+%  forward and backward convolution (and other primitives); it is the
+%  reference against which the custom kernels are compared. Forward-ref.]
+In this thesis, cuDNN provides the baseline implementation of the convolutional layers, performing both the forward and backward passes through its convolution primitives, and is also mainly used for other operations needed by the network, such as pooling. This cuDNN-based implementation serves as the reference against which the custom convolution kernels developed later are compared, enabling measurement of the performance of manually written kernels against the results of a professionally optimized library.
+
+% ------------------------------------------------------------
+\subsection{Convolution Algorithms and Algorithm Selection}
+
+% [WRITE: para 1 — the same convolution can be computed several different
+%  ways; all give the same result but differ in speed and memory use;
+%  cuDNN implements several and lets the caller choose.]
+For the convolution operation, many different algorithms exist that produce the same result in different ways, with different trade-offs in speed and memory usage. The choice of the ideal algorithm depends heavily on parameters of the convolutional layer, such as the input size and the kernel size. The cuDNN library can implement every algorithm and gives the programmer the ability to choose among them. There is an additional option to run them all and choose the best based on performance and speed.
+
+% [WRITE: para 2 — the algorithm families, one sentence each:
+%  (a) lowering to GEMM / im2col \cite{chellapilla2006high};
+%  (b) Winograd / fast algorithms \cite{lavin2016fast};
+%  (c) FFT-based \cite{mathieu2014fast};
+%  (d) direct convolution — no lowering — the approach this work adapts
+%      \cite{lopes2026open}.]
+The most common algorithm reduces the convolution to a matrix multiplication. The input is rearranged into the columns of a matrix, a process widely known as im2col, so that the convolution operation becomes a single large matrix multiplication~\cite{chellapilla2006high}. A second algorithmic idea is the Winograd, or fast convolution. It transforms the input and the kernel into another domain, which results in fewer and cheaper computations, and then transforms the final result back. This algorithm is ideal for small kernel sizes commonly used in modern networks~\cite{lavin2016fast}. A third algorithm is the Fast Fourier Transform idea, in which the convolution is computed as a pointwise multiplication after transferring everything into the frequency domain. This algorithm is ideal for larger kernel sizes~\cite{mathieu2014fast}. Finally, the convolution operation can be computed directly without rearranging or transforming anything into a matrix. This approach saves memory and will be implemented directly by the custom kernels of this thesis~\cite{lopes2026open}.
+
+% [WRITE: para 3 — cuDNN's selection API: either query for the fastest
+%  algorithm for the given problem, or set one explicitly; the trade-off
+%  is speed vs workspace memory. \cite{nvidia_cudnn_docs}]
+As mentioned before, the cuDNN library allows the programmer to explicitly choose a convolution algorithm, with each algorithm introducing a set of advantages and drawbacks depending on the parameters of the convolutional layer. A well-known drawback of faster convolution algorithms is the use of an intermediate memory to hold the restructured data, called workspace memory. The library can also be left to run and choose the fastest algorithm for the task based on the inner evaluations it performs~\cite{nvidia_cudnn_docs}.
+
+% [WRITE: para 4 — the finding: on the shared server the auto-selection
+%  (Find*) is nondeterministic — returns different algorithms/workspace
+%  run to run under varying load — so this work pins one fixed algorithm
+%  for a reproducible baseline; detailed in the implementation chapter.]
+In most cases, the best and most convenient option is to let cuDNN run and determine the fastest algorithm without manually selecting it. However, on the shared server used for this work, this functionality proved unreliable due to fluctuating load from other users on the same machine. The algorithm selection proved to be nondeterministic, producing different workspace requirements and picking different algorithms from run to run. To obtain a stable baseline, the final implementation explicitly selects a single convolution algorithm, so that every measurement is made with the same algorithm implementation and can be compared. The nondeterministic behavior observed, its consequences, and the final fix are all described in later chapters detailing the implementation.
+
 \section{cuBLAS and GEMM for Fully-Connected Layers}\label{sec:cublas}
+
+% [WRITE: intro — cuDNN handles the convolutional part; the fully-connected
+%  layers are matrix multiplications, handled by cuBLAS. This section
+%  explains GEMM and how an FC layer maps onto it.]
+
+% ------------------------------------------------------------
+\subsection{General Matrix Multiplication}
+
+% [WRITE: para 1 — cuBLAS is NVIDIA's GPU BLAS library; its central routine
+%  is GEMM, general matrix-matrix multiply; the workhorse of dense linear
+%  algebra. \cite{nvidia_cublas_docs}]
+
+% [WRITE: para 2 — the GEMM operation itself: C = alpha*op(A)*op(B)+beta*C;
+%  define terms; op() allows optional transpose. Equation.]
+
+% [WRITE: para 3 — why GEMM runs near peak on a GPU: high arithmetic
+%  intensity (callback to 3.1) and heavy data reuse make it compute-bound,
+%  which is why it is so heavily optimised.]
+
+% ------------------------------------------------------------
+\subsection{Mapping Fully-Connected Layers to GEMM}
+
+% [WRITE: para 1 — recall from Ch.2 that an FC layer computes Wx+b; over a
+%  batch this becomes a matrix multiply (weights x inputs), i.e. a GEMM.]
+
+% [WRITE: para 2 — cuBLAS is column-major (Fortran convention) while C/C++
+%  is row-major; this mismatch is handled with the transpose flag; this
+%  work's FC layer uses cublasSgemm with a transpose to compute the layer.]
+
+% [WRITE: para 3 — closing: cuDNN for convolution + cuBLAS for FC together
+%  provide the complete baseline; chapter closing bridges to implementation.]
