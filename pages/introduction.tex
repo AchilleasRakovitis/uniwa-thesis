@@ -1,0 +1,138 @@
+\chapter{Introduction}
+\label{ch:introduction}
+
+% ============================================================
+\section{Computer Vision and Convolutional Neural Networks}
+\label{sec:intro-cv-cnn}
+
+% [WRITE — Para 1 (~6-7 sentences): What computer vision is and why it is hard —
+%  extracting meaning from raw pixel arrays. Frame the central difficulty: a
+%  useful representation is not obvious from pixels. State that this thesis sits
+%  in this field. \cite{alzubaidi2021review} for CV/deep-learning framing.]
+Computer vision is the field concerned with equipping machines with tools and methods to extract meaning from visual data, such as images and videos. It can be interpreted as an artificial intelligence subfield because of the machine learning and deep learning algorithms being used. The main difficulty of the field lies in extracting meaning, because an image or video is just a set of pixel values in a grid, and nothing in these values can help us directly understand what it represents by looking at them. These pixel values on the grid can even change dramatically and still represent the same object due to differences in placement, lighting conditions, etc. The core aim of computer vision is to turn low-level pixel data into a high-level representation that captures what the image actually contains. This thesis draws inspiration from that and examines convolutional neural networks, the primary deep learning tool that has enabled computer vision to operate at scale~\cite{alzubaidi2021review}.
+
+% [WRITE — Para 2 — HISTORY, the classical era (~6-7 sentences): Before deep
+%  learning, vision worked as a two-stage pipeline — hand-engineered feature
+%  extractors (edges, corners, descriptors such as SIFT/HOG) feeding a separate
+%  trainable classifier (often an SVM). The limitation: features were designed
+%  by humans, brittle, and did not transfer across tasks. \cite{lecun2015deep}
+%  for the hand-crafted-to-learned shift. Keep it historical, not analytical.]
+Before deep learning advanced and helped the field achieve significant breakthroughs, computer vision relied on simpler, more human-controlled tools to produce a compact description. These tools were hand-engineered descriptors, such as SIFT (Scale-Invariant Feature Transform), which found salient points and shapes in an image, such as corners, and described the surrounding region. The output of these descriptors was fed into a trainable classifier, such as an SVM (Support Vector Machine), which takes the vector of numerical features and assigns it to a class. Hand-designed features have obvious limitations: they are task-specific, often fail on other tasks, and their design is slow and requires specialized knowledge, resulting in lower accuracy and slower implementation speed. Deep learning methods later replaced this hand-engineering approach~\cite{lecun2015deep}. 
+
+% [WRITE — Para 3 — THE TURNING POINT (~6-7 sentences): The 2012 ImageNet moment.
+%  AlexNet, a deep CNN, won ILSVRC-2012 by a wide margin over classical methods,
+%  cutting error dramatically. State plainly this is treated as the moment deep
+%  learning took over computer vision; within a few years essentially all
+%  competitive systems were CNN-based. \cite{krizhevsky2017imagenet} for AlexNet,
+%  \cite{russakovsky2015imagenet} for the ImageNet challenge/benchmark itself.]
+The real turning point arrived in 2012 with the introduction of a deep convolutional neural network known as AlexNet~\cite{krizhevsky2017imagenet}, which won the benchmark annual competition of the time by a wide margin. This was the ImageNet Large-Scale Visual Recognition Challenge (ILSVRC), which consisted of 1.2 million images and aimed to classify them into 1000 distinct categories~\cite{russakovsky2015imagenet}. The improvement was so substantial that it resulted in an error rate lower than that of every known hand-engineered approach of the time. From this year onwards, convolutional neural networks became the standard state-of-the-art method in computer vision, demonstrating that a network that learns its own features outperforms decades of hand-designed pipelines. Not long after that competition, the existing two-stage pipeline was abandoned.
+
+% [WRITE — Para 4 — WHAT A CNN DOES, high level (~5-6 sentences): The key idea in
+%  one paragraph — a CNN learns its own features directly from data, in a
+%  hierarchy (early layers: edges/textures; deeper layers: parts/objects),
+%  replacing the hand-designed stage. Keep it conceptual — the mechanics live in
+%  Ch.2, say so in one forward-pointing clause. \cite{lecun2015deep} or
+%  \cite{goodfellow2016deep} for hierarchical feature learning.]
+A convolutional neural network can learn features on its own without having to rely on a human engineer to decide in advance what features are to be extracted from an image. These patterns can be learned through training, and different features can be learned at different hierarchical layers of the network. This layer-stacking approach, in which more complex feature recognition is achieved as the network goes deeper by building on simpler ones learned in the first layers, is what makes CNNs powerful for computer vision tasks~\cite{lecun2015deep}. The core theory, mechanics, and architecture of convolutional neural networks are covered in detail in Chapter 2.
+
+% [WRITE — Para 5 — DEPTH AND PROGRESS (~5-6 sentences): After 2012 the field
+%  advanced fast by going deeper — VGG (stacked 3x3 filters), ResNet (skip
+%  connections enabling 100+ layers). Frame as: architectural progress steadily
+%  pushed accuracy up. This connects to Ch.2's architecture survey without
+%  repeating its detail. \cite{simonyan2015very} VGG, \cite{he2016deep} ResNet.]
+After 2012, many different convolutional neural network architectures were introduced, becoming milestones in the field. VGG~\cite{simonyan2015very}, for example, introduced the concept of stacking multiple small 3x3 filters instead of fewer larger ones, resulting in simpler but deeper architectures that pushed accuracy higher. A later model, ResNet~\cite{he2016deep}, introduced the concept of skip connections, enabling models to reach 100-plus layers for the first time. Many different styles and hyperparameter selections yielded distinct sets of advantages and constraints, leaving plenty of room for engineering choices. Accuracy results for CNNs steadily climbed, solidifying their place in the field. Further details about the architectures mentioned above are also discussed in Chapter 2.	
+
+% [WRITE — Para 6 — BREADTH OF IMPACT / real-world contribution (~7-8 sentences):
+%  The payoff paragraph you asked for. CNNs spread far beyond classification:
+%  object detection, semantic segmentation, face recognition, medical image
+%  analysis (tumour/lesion detection, radiology), autonomous-vehicle perception,
+%  agriculture, remote sensing. The message: one architectural family became the
+%  workhorse of applied vision and reached real deployed systems that affect
+%  people. \cite{alzubaidi2021review} carries the applications survey; this is
+%  its heaviest use.]
+Convolutional neural networks have remained relevant beyond classification applications. Their core idea of extracting and learning features from raw pixel data has proven useful in many areas of computer vision, including real-time deployed systems. They have the ability not only to extract a specific feature but also every other feature near it, enabling them to understand a whole scene rather than an isolated shape. This is why they are used today in a wide range of applications, including systems that require face recognition. They also proved extremely useful to medical systems, assisting in applications such as detecting cancerous tumors and, in radiology scans, providing crucial support for a doctor’s diagnosis. Furthermore, they remain dominant in the field of autonomous driving, assisting systems in detecting the car's surroundings in real time~\cite{alzubaidi2021review}.
+
+% [WRITE — Para 7 — LANDSCAPE / where the field is going (~4-5 sentences):
+%  One short forward-looking paragraph for context only. The field keeps
+%  evolving; recent work explores architectures beyond convolution, notably
+%  vision transformers, which bring the attention mechanism from language
+%  models to images. Frame as "the field continues to evolve," NOT "transformers
+%  beat CNNs." State that CNNs remain foundational and are the subject of this
+%  thesis. \cite{dosovitskiy2021image}.]
+ The field of convolutional neural networks continues to evolve, with research exploring new ideas beyond convolution. In recent years, the best-known architecture responsible for breakthroughs in artificial intelligence is the transformer, which was originally designed for natural-language processing. The core idea behind transformers is attention, which enables models to calculate how strongly each part of the input relates to the others, rather than looking only at a small local region as in convolutional neural networks. The idea of transformers was later applied to vision tasks with the Vision Transformer (ViT), which splits an image into smaller patches and treats each patch as a token, much like a word in a language. Vision Transformers, when trained on sufficient data, achieve accuracy competitive with CNNs~\cite{dosovitskiy2021image}, although CNNs remain the foundational implementation idea and are studied in this thesis.
+
+% ============================================================
+\section{Motivation}
+\label{sec:intro-motivation}
+
+% [WRITE — Para 1 — the compute wall (~6-7 sentences): The progress above came at
+%  a cost — modern CNNs are enormously expensive to train and run, dominated by
+%  the convolution operation. GPUs are what made this feasible; in practice their
+%  power is reached through vendor libraries, above all cuDNN, which most
+%  practitioners and every major framework treat as a black box.
+%  \cite{krizhevsky2017imagenet} (AlexNet's GPU training as the enabling moment),
+%  \cite{chetlur2014cudnn} (cuDNN as the standard primitive library).]
+Massive advancements and deeper architectures, combined with training on larger data sets, resulted in enormous computational costs for training convolutional neural networks. The most cost-intensive operation is convolution by a large margin, and training large networks was not practical or worthwhile until the use of graphics processing units (GPUs), whose hardware is optimized for highly parallel computations like convolution. AlexNet’s~\cite{krizhevsky2017imagenet} implementation used a GPU for convolution. In the field of machine learning or deep learning, programmers rarely write low-level CUDA code; instead, they use higher-level frameworks that, under the hood, rely on vendor-provided libraries like NVIDIA’s cuDNN~\cite{chetlur2014cudnn}. This results in convolution becoming an idea or a black box that programmers use without really understanding it.
+
+% [WRITE — Para 2 — the black box gap (~6-7 sentences): The gap this creates —
+%  a practitioner can build and train CNNs without understanding how a convolution
+%  is actually mapped onto GPU hardware, what a kernel does, or why one algorithm
+%  beats another. State the intellectual motivation: to open that black box by
+%  building a CNN from scratch in C++/CUDA against cuDNN/cuBLAS, and then writing
+%  the convolution kernel by hand to understand it at the hardware level.
+%  \cite{lopes2026open} as the work showing hand-written direct-convolution
+%  kernels are a tractable, worthwhile exercise.]
+Deep learning frameworks make it possible for developers to build, train, and deploy a convolutional neural network with fewer lines of code, without ever understanding how the convolution process is mapped to the GPU’s hardware or how thousands of threads can work in parallel to achieve maximum throughput. These frameworks also hide how the most well-known convolution algorithms work and what their trade-offs are relative to the network's architecture. The motivation of this thesis is to understand what is present and how everything works under those frameworks by first building a fully functional convolutional neural network with libraries like cuDNN and cuBLAS and comparing the results produced with a later implementation that will use custom-written CUDA kernels by hand closely following the direct-convolution approach of Lopes~\cite{lopes2026open}, an open and optimized CUDA implementation of direct convolution.
+
+% [WRITE — Para 3 — personal/academic framing (~4-5 sentences): Why this is a
+%  fitting diploma-thesis problem — it combines the theory (CNNs), the systems
+%  layer (GPU/CUDA), and a measurable engineering question (custom vs. library).
+%  Keep it grounded and honest: the goal is understanding and rigorous
+%  comparison, not beating a professional library. No citation needed here —
+%  this is your framing.]
+This thesis aims to connect core theory and engineering ideas about CNNs, GPUs, and the CUDA programming model to leverage GPUs' advantages for solving highly parallel problems such as convolution with maximum throughput and efficiency. The goal is not only to understand the important concepts and build a fully functional CNN, but also to evaluate the implementation against engineering principles and to make a meaningful comparison between an existing professional, optimized library and custom CUDA kernels that aim to improve direct convolution further. In that way, the real goal is not only to gain knowledge about CNNs and CUDA but also to develop an engineering mindset, with proper algorithm selection, manual memory management, and benchmarking with final evaluations.
+
+% ============================================================
+\section{Problem Statement and Objectives}
+\label{sec:intro-problem}
+
+% [WRITE — Para 1 (~5-6 sentences): State the problem precisely — (a) implement a
+%  complete CNN forward/backward pipeline directly on cuDNN/cuBLAS rather than a
+%  framework, and (b) replace the library convolution with hand-written CUDA
+%  kernels and evaluate them against the pinned library baseline for correctness
+%  and performance. Name the honest bar: understanding and measured comparison.]
+
+% [WRITE — Para 2 — Objectives (short lead-in, then itemize):]
+\begin{itemize}
+	\item % [WRITE: build a Mini-VGG CNN on CIFAR-10 in C++/CUDA using cuDNN and cuBLAS, forward and backward.]
+	\item % [WRITE: establish a stable, pinned cuDNN convolution baseline (accuracy and timing).]
+	\item % [WRITE: implement custom CUDA convolution kernels in staged optimizations.]
+	\item % [WRITE: benchmark the custom kernels against the pinned cuDNN baseline for correctness and speed.]
+\end{itemize}
+
+% ============================================================
+\section{Scope and Approach}
+\label{sec:intro-scope}
+
+% [WRITE — Para 1 (~6-7 sentences): The two-phase approach in plain terms —
+%  Phase 1 cuDNN/cuBLAS baseline; Phase 2 custom forward-convolution kernels
+%  benchmarked against it, backward pass staying on cuDNN throughout. Fix the
+%  experimental setting: Mini-VGG, CIFAR-10 \cite{krizhevsky2009learning}, TITAN
+%  RTX, CUDA 11.5, cuDNN 9.3.0, FP32. State scope limits: forward convolution
+%  only for the custom kernels; not a new framework, not a new architecture,
+%  not accuracy maximization.]
+
+% ============================================================
+\section{Thesis Structure}
+\label{sec:intro-structure}
+
+% [WRITE — one paragraph, one sentence per chapter, present tense. Write LAST,
+%  once final chapter numbering is fixed. I'll give exact wording then.]
+
+% ============================================================
+\section{Contributions}
+\label{sec:intro-contributions}
+
+% [WRITE — short lead-in, then itemize 3-4 concrete contributions:
+%  from-scratch CUDA CNN on cuDNN/cuBLAS; pinned reproducible cuDNN baseline;
+%  staged custom convolution kernels; systematic custom-vs-cuDNN benchmark.]

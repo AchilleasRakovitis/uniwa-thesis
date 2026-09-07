@@ -590,6 +590,7 @@ In most cases, the best and most convenient option is to let cuDNN run and deter
 % [WRITE: intro — cuDNN handles the convolutional part; the fully-connected
 %  layers are matrix multiplications, handled by cuBLAS. This section
 %  explains GEMM and how an FC layer maps onto it.]
+In the previous section, the cuDNN library was covered, and explained how it supports standard CNN operations such as convolution and pooling. The fully connected layers that follow the convolutional ones primarily consist of matrix multiplications, and for this, NVIDIA provides a separate, older library called cuBLAS. This section will introduce the basic concepts of this library, explain how it contributes to general matrix multiplication, and show how it produces the results of a fully connected layer.
 
 % ------------------------------------------------------------
 \subsection{General Matrix Multiplication}
@@ -597,23 +598,34 @@ In most cases, the best and most convenient option is to let cuDNN run and deter
 % [WRITE: para 1 — cuBLAS is NVIDIA's GPU BLAS library; its central routine
 %  is GEMM, general matrix-matrix multiply; the workhorse of dense linear
 %  algebra. \cite{nvidia_cublas_docs}]
+The cuBLAS library is a set of standard linear algebra routines optimized for GPU hardware. The most basic routine, and the one with the greatest significance in a neural network implementation, is the general matrix multiplication, also known as GEMM. Matrix multiplication for a fully connected layer involves substantial numerical computation, and cuBLAS was built to provide an easy-to-use implementation with optimal efficiency on the graphics processor~\cite{nvidia_cublas_docs}.
 
 % [WRITE: para 2 — the GEMM operation itself: C = alpha*op(A)*op(B)+beta*C;
 %  define terms; op() allows optional transpose. Equation.]
-
+The GEMM routine in cuBLAS computes more than just the simple product of two matrices. The expression combines a matrix product with scaling and accumulation into an existing matrix, with the last being optional. 
+\begin{equation}
+	\label{eq:gemm}
+	C = \alpha \, \mathrm{op}(A)\,\mathrm{op}(B) + \beta \, C
+\end{equation}
+In the expression shown above, $A$, $B$, and $C$ are matrices and $\alpha$ and $\beta$ are scalar values. The scalar $\alpha$ scales the matrices $A$ and $B$, while the scalar $\beta$ scales the matrix $C$, which can be the one accumulating the result. The cuBLAS library has a unique memory layout expectation for the computation. Hence, the notation $\mathrm{op}(A)$ for each input matrix indicates that these matrices may need to be transposed to produce the correct result. When $\beta$ is zero and there is no transposition, the expression reduces to a simple matrix product scaled by $\alpha$.
+  
 % [WRITE: para 3 — why GEMM runs near peak on a GPU: high arithmetic
 %  intensity (callback to 3.1) and heavy data reuse make it compute-bound,
 %  which is why it is so heavily optimised.]
+The general matrix multiplication (GEMM) consists of multiple multiply-accumulate (MAC) operations, which results in the high arithmetic intensity discussed at the beginning of this chapter. This means that for every element in the two matrices read from the global memory, many repeated computations are performed. This is why GPU hardware is ideal for GEMM, and the cuBLAS library can further optimize the heavy reuse of the same element across multiple computations to achieve maximum efficiency and speed.
 
 % ------------------------------------------------------------
 \subsection{Mapping Fully-Connected Layers to GEMM}
 
 % [WRITE: para 1 — recall from Ch.2 that an FC layer computes Wx+b; over a
 %  batch this becomes a matrix multiply (weights x inputs), i.e. a GEMM.]
+For each input image, a neuron in a fully connected layer computes a weighted sum of all its inputs in the input vector, followed by the addition of a bias. This process comes down to multiplying the layer’s weight matrix by the input vector. With a batch of inputs processed at once, the vectors can be represented as a matrix, and the whole process becomes a matrix-matrix product: the weight matrix multiplies the columns of the input matrix, which are the individual input vectors. A GEMM can compute the fully connected layer’s output described in the previous subsection, which is why cuBLAS is the optimal and natural way to implement the forward pass of fully connected layers. 
 
 % [WRITE: para 2 — cuBLAS is column-major (Fortran convention) while C/C++
 %  is row-major; this mismatch is handled with the transpose flag; this
 %  work's FC layer uses cublasSgemm with a transpose to compute the layer.]
+The cuBLAS library uses a different approach to storing matrices in memory. It uses the column-major order inherited from the Fortran BLAS, in which the elements of each column are stored consecutively, contradicting the row-major order commonly used in more popular programming languages like C++. Therefore, cuBLAS sees everything in column-major order, which is the transpose of the matrix in row-major order. In this thesis, the fully connected layer is evaluated by calling the \code{cublasSgemm} routine, with the weight matrix passed with the transpose option enabled. This ensures the library sees the data in the correct order and produces the correct result.
 
 % [WRITE: para 3 — closing: cuDNN for convolution + cuBLAS for FC together
 %  provide the complete baseline; chapter closing bridges to implementation.]
+With this, the basic theory of the CUDA programming model and the two fundamental libraries used to implement most of the steps needed for a fully functional convolutional neural network is complete. The cuDNN library is used to implement the majority of the forward and backward pass steps needed for the convolutional layers, and the cuBLAS library is used for the fully connected layers respectively. This chapter explained the core hardware structure of a graphics processor and how the CUDA programming model uses it to achieve highly parallel implementations and improve speed and efficiency. More details about the libraries' routines used in the code and about the CUDA kernels used when needed will be shared in the implementation chapters, which explain in detail the thought process and the selection of key arguments.
