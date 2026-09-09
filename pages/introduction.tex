@@ -101,38 +101,151 @@ This thesis aims to connect core theory and engineering ideas about CNNs, GPUs, 
 %  framework, and (b) replace the library convolution with hand-written CUDA
 %  kernels and evaluate them against the pinned library baseline for correctness
 %  and performance. Name the honest bar: understanding and measured comparison.]
+This thesis addresses the problem of implementing a complete convolutional neural network directly on the cuDNN and cuBLAS libraries and evaluating hand-written CUDA convolution kernels against the library's own convolution, used as a fixed baseline, on the two axes of correctness and performance. The convolutional neural network built for phase 1 serves as a baseline for phase 2 (Figure~\ref{fig:two-phase}), which implements custom CUDA kernels at different levels: a naive base, a tiled approach, and the Lopes~\cite{lopes2026open} approach for direct convolution. Most of phase 1 is implemented with the help of the two libraries mentioned above, along with a few small custom CUDA kernels for specific tasks such as bias addition. More information on these kernels is provided in the implementation chapters later. 
 
 % [WRITE — Para 2 — Objectives (short lead-in, then itemize):]
+The thesis’s work is organized around the following objectives: 
 \begin{itemize}
 	\item % [WRITE: build a Mini-VGG CNN on CIFAR-10 in C++/CUDA using cuDNN and cuBLAS, forward and backward.]
+	Build a small convolutional neural network following the VGG architecture, trained and tested on the CIFAR-10 dataset, written in C++ and CUDA using cuDNN and cuBLAS for both the forward and backward passes.
 	\item % [WRITE: establish a stable, pinned cuDNN convolution baseline (accuracy and timing).]
+	Establish a stable and reproducible cuDNN convolution baseline by pinning a single convolution algorithm after running and testing them all, characterized by its accuracy and execution time. 
 	\item % [WRITE: implement custom CUDA convolution kernels in staged optimizations.]
+	Design and implement custom CUDA convolution kernels for the forward pass, starting with a naive base kernel and progressing to more optimized versions.
 	\item % [WRITE: benchmark the custom kernels against the pinned cuDNN baseline for correctness and speed.]
+	Compare each custom convolution kernel built against the pinned cuDNN baseline, verifying correctness and measuring performance.
 \end{itemize}
 
 % ============================================================
 \section{Scope and Approach}
 \label{sec:intro-scope}
 
-% [WRITE — Para 1 (~6-7 sentences): The two-phase approach in plain terms —
-%  Phase 1 cuDNN/cuBLAS baseline; Phase 2 custom forward-convolution kernels
-%  benchmarked against it, backward pass staying on cuDNN throughout. Fix the
-%  experimental setting: Mini-VGG, CIFAR-10 \cite{krizhevsky2009learning}, TITAN
-%  RTX, CUDA 11.5, cuDNN 9.3.0, FP32. State scope limits: forward convolution
-%  only for the custom kernels; not a new framework, not a new architecture,
-%  not accuracy maximization.]
+% [WRITE — one paragraph (~6-7 sentences): do NOT re-describe the two phases
+%  (that is in §1.3). Open by naming the fixed experimental environment: Mini-VGG
+%  on CIFAR-10 \cite{krizhevsky2009learning}, TITAN RTX, CUDA 11.5, cuDNN 9.3.0,
+%  FP32. Then state the scope boundaries — the new content: custom kernels cover
+%  the forward convolution only (backward stays on cuDNN); not a new framework;
+%  not a new architecture (Mini-VGG kept conventional on purpose); accuracy is not
+%  the metric under study, only a working testbed. Close by tying the boundaries
+%  to the focus on convolution.]
+This thesis implements and runs all experiments in a single, fixed environment on a public shared server available to students of the University of West Attica, summarized in Table~\ref{tab:environment}.
+
+\begin{table}[htbp]
+	\centering
+	\caption{Experimental environment used throughout this thesis.}
+	\label{tab:environment}
+	\begin{tabular}{ll}
+		\hline
+		\textbf{Component} & \textbf{Specification} \\
+		\hline
+		GPU & NVIDIA TITAN RTX (Turing TU102, compute capability 7.5) \\
+		CUDA Toolkit & 11.5 \\
+		cuDNN & 9.3.0 \\
+		Precision & Single-precision floating point (FP32) \\
+		Dataset & CIFAR-10~\cite{krizhevsky2009learning} \\
+		Network & Mini-VGG \\
+		Language & C++ / CUDA \\
+		\hline
+	\end{tabular}
+\end{table}
+
+The custom CUDA kernels implemented for phase 2 target only the convolution part of the implementation, with the rest of the processes, such as the backward pass, remaining in cuDNN. This thesis does not aim to build a new deep learning framework, nor does it try to build a new CNN architecture. It takes inspiration from the existing VGG architecture and tries to build a mini version of it tailored to this thesis's needs. Classification accuracy is likewise not the object of the study, and improving it does not add anything meaningful to the thesis goals of understanding and improving convolution speed. The accuracy achieved only needs to confirm that the network trains correctly and functions as a valid testbed. Within these boundaries, the thesis can focus entirely on convolution --- the operation that dominates the cost and is the main subject of the comparison. 
+
+\begin{figure}[htbp]
+	\centering
+	\begin{tikzpicture}[
+		node distance=0.55cm,
+		box/.style={draw, rounded corners=2pt, minimum height=0.75cm,
+			minimum width=2.9cm, align=center, font=\small},
+		phase/.style={draw, dashed, rounded corners=4pt, inner sep=0.32cm},
+		arr/.style={-{Latex[length=2mm]}, thick}
+		]
+		
+		% Phase 1 chain
+		\node[box] (data)     {CIFAR-10\\input pipeline};
+		\node[box, right=of data] (net) {Mini-VGG\\network};
+		\node[box, right=of net]  (lib) {cuDNN / cuBLAS\\forward + backward};
+		\node[box, right=of lib]  (base){Pinned cuDNN\\baseline};
+		
+		\draw[arr] (data) -- (net);
+		\draw[arr] (net)  -- (lib);
+		\draw[arr] (lib)  -- (base);
+		
+		% Phase 2 chain
+		\node[box, below=1.75cm of data] (naive) {Naive\\kernel};
+		\node[box, right=of naive] (tiled) {Shared-memory\\tiled kernel};
+		\node[box, right=of tiled] (direct){Direct convolution\\(Lopes)};
+		\node[box, right=of direct] (bench) {Benchmark:\\correctness + speed};
+		
+		\draw[arr] (naive)  -- (tiled);
+		\draw[arr] (tiled)  -- (direct);
+		\draw[arr] (direct) -- (bench);
+		
+		% baseline feeds the comparison
+		\draw[arr] (base) -- node[right, font=\scriptsize] {reference} (bench);
+		
+		% phase boxes
+		\begin{scope}[on background layer]
+			\node[phase, fit=(data)(net)(lib)(base),
+			label={[font=\small\bfseries]left:Phase 1}] {};
+			\node[phase, fit=(naive)(tiled)(direct)(bench),
+			label={[font=\small\bfseries]left:Phase 2}] {};
+		\end{scope}
+		
+	\end{tikzpicture}
+	\caption{The two-phase methodology. Phase 1 builds a complete Mini-VGG network on
+		cuDNN and cuBLAS and fixes a pinned convolution algorithm as the reference baseline.
+		Phase 2 replaces the forward convolution with custom CUDA kernels of increasing
+		optimisation and benchmarks each against that baseline for correctness and speed.}
+	\label{fig:two-phase}
+\end{figure}
 
 % ============================================================
 \section{Thesis Structure}
 \label{sec:intro-structure}
 
-% [WRITE — one paragraph, one sentence per chapter, present tense. Write LAST,
-%  once final chapter numbering is fixed. I'll give exact wording then.]
+% [WRITE — short lead-in sentence, then itemize the seven remaining chapters.
+%  Each item states the chapter's ROLE in the thesis, not its title — the table
+%  of contents already gives titles. Plain "Chapter N" text, no \Cref, no
+%  citations. Verify numbering against main.tex.]
+
+
+The remainder of this thesis is organized as follows:
+\begin{itemize}
+	\item % [WRITE: Ch.2 — theoretical foundation: what a CNN computes, how it trains, why convolution dominates cost.]
+	Chapter 2 explains the theoretical foundation of convolutional neural networks, from the artificial neuron and neural network fundamentals through the convolution operation to the architectures that shaped the field.
+	\item % [WRITE: Ch.3 — the hardware and programming model that make that cost tractable; introduces cuDNN/cuBLAS as the reference.]
+	Chapter 3 covers the basic hardware principles of GPUs and the CUDA programming model, which takes advantage of that hardware, and introduces the two libraries used to implement phase 1.
+	\item % [WRITE: Ch.4 — the convolution algorithms (im2col, Winograd, FFT, direct) and their trade-offs.]
+	Chapter 4 examines in more detail the main convolution algorithms available to the cuDNN library and the trade-offs that determine which one suits a given layer.
+	\item % [WRITE: Ch.5 — Phase 1: builds the network on cuDNN/cuBLAS and fixes the pinned baseline.]
+	Chapter 5 explains in full detail the implementation of phase 1 of this thesis: building the CNN, confirming correctness, and establishing a baseline against which every later measurement is compared.
+	\item % [WRITE: Ch.6 — Phase 2: hand-written CUDA convolution kernels, staged by bottleneck targeted.]
+	Chapter 6 covers the implementation of phase 2 of this thesis: replacing the library’s forward convolution with custom hand-written CUDA kernels, with each stage targeting a specific bottleneck identified earlier.
+	\item % [WRITE: Ch.7 — what the comparison shows, in correctness and performance.]
+	Chapter 7 presents the comparison and benchmarking results, evaluating each custom kernel against the pinned baseline, covering both correctness and performance.
+	\item % [WRITE: Ch.8 — conclusions and what remains open.]
+	Chapter 8 concludes the thesis, summarizes the findings, and identifies what remains open for future work.
+\end{itemize}
 
 % ============================================================
-\section{Contributions}
-\label{sec:intro-contributions}
+\section{Terminology and Notation}
+\label{sec:intro-terminology}
 
-% [WRITE — short lead-in, then itemize 3-4 concrete contributions:
-%  from-scratch CUDA CNN on cuDNN/cuBLAS; pinned reproducible cuDNN baseline;
-%  staged custom convolution kernels; systematic custom-vs-cuDNN benchmark.]
+% [WRITE — short lead-in sentence explaining why the terms are fixed here
+%  (some are used in more than one sense across the thesis). Then the
+%  definition list below. Use \code{} for the CUDA identifiers where they
+%  appear. No citations needed.]
+This section explains the meaning of some common terms used throughout this thesis, in order to avoid confusion.
+\begin{description}
+	\item[Kernel] % [WRITE: two senses — the filter of a conv layer (Ch.2) and a GPU function launched in parallel (Ch.3). State which is meant where.]
+	In the context of CNNs, a kernel is a small matrix of learnable weights that slides across the input image. It is also called a filter. In CUDA, a kernel is a function or block of code launched from the host that runs in parallel by multiple threads on the GPU. Both meanings appear in this thesis; where confusion is possible, the terms \emph{convolution kernel} and \emph{CUDA kernel} are used explicitly.
+	\item[Host and device] % [WRITE: CPU and GPU respectively, CUDA convention.]
+	In CUDA, the host is the CPU and its memory, while the device is the GPU and its memory.
+	\item[Forward and backward pass] % [WRITE: inference through the network vs. gradient propagation during training.]
+	The forward pass propagates input data through the network’s layers to produce a prediction and its loss. The backward pass propagates gradients in the reverse direction of the forward pass to update the network's weights during training.
+	\item[Baseline] % [WRITE: the pinned cuDNN convolution implementation used as the reference for all comparisons.]
+	The resulting performance and correctness for the phase 1 implementation with a single pinned algorithm, against which the custom CUDA kernels are compared.
+	\item[Workspace] % [WRITE: intermediate GPU memory some convolution algorithms require.]
+	Intermediate GPU memory that is required for certain convolution algorithms to hold restructured or transformed data. 
+\end{description}
