@@ -1,0 +1,308 @@
+\chapter{Phase 1 Implementation: A cuDNN Baseline CNN}
+\label{ch:phase1}
+
+% [WRITE: 1 short paragraph — chapter framing. This is the implementation of phase 1:
+%  a complete trainable Mini-VGG on CIFAR-10, built on cuDNN/cuBLAS with no ML framework.
+%  Purpose = a correct, measured baseline for the phase 2 custom kernels. Theory is done
+%  (Ch 2-4); this chapter is concrete and code-grounded. Forward-reference: architecture
+%  (§\ref{sec:p1-arch}) through to results and the pinned-algorithm decision.]
+This chapter focuses on the implementation of phase 1 of the thesis, covering how the convolutional neural network was built from loading the CIFAR-10 images through to classifying them and 	measuring the network’s accuracy. The CNN follows the Mini-VGG architecture and is written in C++ and CUDA. It also uses the cuDNN and cuBLAS libraries for primitive tensor operations such as convolution, pooling, activation, softmax and matrix multiplication. It builds every feature that a typical deep learning framework provides with simple commands that map directly to vendor APIs, including the data loader and the training loop. The point of the phase 1 implementation is not the highest accuracy but to establish a correct, measured baseline for the phase 2 custom kernels. This chapter will focus on code snippets and engineering decisions made during the implementation. 
+
+\section{Software Architecture}
+\label{sec:p1-arch}
+
+% [WRITE: 1 paragraph — why structure was needed. The program began as a single growing
+%  .cu file; once the FC head, backward pass and training loop were added it was heading
+%  past ~1500 lines. Decision: restructure BEFORE extending, because retrofitting structure
+%  onto a large codebase is harder. Refactor changed organisation only, output unchanged.]
+A codebase implementing a fully functional convolutional neural network requires a substantial number of lines of code. For that reason, this implementation separates each high-level process needed for the network into its own file, making the codebase easier to read, understand, maintain, and debug. This structure also benefits the phase 2 implementation which re-implements the convolution forward pass in isolation.
+
+% [WRITE: 1 paragraph — the module pattern. One header/source pair per concept under
+%  include/ and src/; main.cu is orchestration only. Reference Figure~\ref{fig:p1-filetree}.]
+The main rule for organizing the codebase is one header/source pair per concept. Each is split into a .h header file and a .cu/.cpp implementation file. Each pair is briefly described below and the whole structure is shown in Figure~\ref{fig:p1-filetree}.
+
+\begin{itemize}
+	\item \code{common}: Contains error-checking macros and helper functions used throughout the codebase, such as a He weight-initialization routine and small tensor-printing functions needed for debugging.
+	\item \code{data\_loader}: Responsible for turning the CIFAR-10 files on disk into usable data.
+	\item \code{conv\_layer}: The convolutional layer block as a single unit containing both forward- and backward-pass functionality primarily using the cuDNN library. 
+	\item \code{fc\_layer}: The fully connected layer block as a single unit containing both forward- and backward-pass functionality, primarily using the cuBLAS library for GEMM.  
+	\item \code{loss\_layer}: The block responsible for the end of the forward pass. It computes the log-softmax, then the cross-entropy loss, and the gradient that starts the backward pass.
+	\item \code{cuda\_kernels}: The small custom CUDA kernels needed for the phase 1 operations that the libraries don't provide, such as adding the bias and the NLL gather.
+	\item \code{gradcheck}: The block that verifies gradients for the backward pass are computed correctly.
+\end{itemize}
+
+\begin{figure}[ht]
+	\centering
+\begin{forest}
+	for tree={
+		font=\ttfamily\small,
+		grow'=0,
+		child anchor=west,
+		parent anchor=south,
+		anchor=west,
+		calign=first,
+		edge path={
+			\noexpand\path [draw, \forestoption{edge}]
+			(!u.south west) +(7.5pt,0) |- node[fill,inner sep=1.25pt] {} (.child anchor)\forestoption{edge label};
+		},
+		before typesetting nodes={
+			if n=1 {insert before={[,phantom]}}{}
+		},
+		fit=band,
+		before computing xy={l=15pt},
+	}
+	[cuda-cnn-thesis/
+	[include/
+	[common.h]
+	[conv\_layer.h]
+	[fc\_layer.h]
+	[loss\_layer.h]
+	[cuda\_kernels.h]
+	[gradcheck.h]
+	[data\_loader.h]
+	]
+	[src/
+	[common.cpp]
+	[conv\_layer.cu]
+	[fc\_layer.cu]
+	[loss\_layer.cu]
+	[cuda\_kernels.cu]
+	[gradcheck.cu]
+	[data\_loader.cpp]
+	]
+	[main.cu]
+	]
+\end{forest}
+	\caption{Source layout of the phase 1 implementation: one header/source pair per concept, with \code{main.cu} reduced to orchestration.}
+	\label{fig:p1-filetree}
+\end{figure}
+
+% [WRITE: 1 paragraph — the uniform five-function interface. Every layer type (conv, fc,
+%  loss) exposes create/forward/backward/update/destroy, so main.cu reads as one uniform
+%  sequence across layer types. Reference Table~\ref{tab:p1-layer-api}.]
+Every layer module contains the same small set of functions summarised in Table~\ref{tab:p1-layer-api}. The only exception is the loss layer module, which has no update function because it has no learnable parameters. This pattern proves useful in the \code{main.cu} file, which orchestrates the network's execution and connects the layers, providing much better readability and a pattern of sequential forward or backward function calls that the reader only needs to understand once.
+
+\begin{table}[ht]
+	\centering
+	\begin{tabular}{ll}
+		\hline
+		\textbf{Function} & \textbf{Role} \\
+		\hline
+		\code{create\_*}   & allocates the layer's buffers and initialises its parameters \\
+		\code{forward\_*}  & runs the layer's forward pass \\
+		\code{backward\_*} & computes the layer's gradients \\
+		\code{update\_*}   & applies the SGD update to the layer's parameters \\
+		\code{destroy\_*}  & frees the layer's buffers \\
+		\hline
+	\end{tabular}
+	\caption{The uniform five-function interface exposed by every layer module.}
+	\label{tab:p1-layer-api}
+\end{table}
+
+% [WRITE: 1 paragraph — the two ownership/naming rules that make the codebase safe:
+%  (1) own your outputs, borrow your inputs — a layer allocates/frees its weights, bias
+%  and output; never its input (owned by the producer); cuDNN/cuBLAS handles owned by main.
+%  (2) the d_ prefix = device pointer, nothing else. Both are load-bearing, not cosmetic.]
+Each layer module is responsible for allocating its own weights, bias and output buffers in \code{create\_*} and freeing exactly those buffers in \code{destroy\_*}. Each layer module does not allocate or free the input because it belongs to the layer that produced it. Moreover, the cuDNN and cuBLAS handles are owned by \code{main} and passed as parameters to each layer module's functions. These architecture choices prevent the same buffers from being freed twice, which would crash the program, or from freeing a producing layer’s output while a later layer still needs it. Furthermore, the \code{d\_} prefix marks a device pointer or buffer, while plain dimensions or counters have no prefix. This practice also improves the codebase’s readability.
+
+\subsection{Error Checking}
+\label{sec:p1-error-check}
+
+\begin{lstlisting}[style=cuda, caption={The \code{CHECK\_CUDA} macro, which wraps every CUDA call and reports the exact file and line of a failure.}, label={lst:p1-checkcuda}]
+	#define CHECK_CUDA(call) \
+	do{ \
+		cudaError_t err = (call); \
+		if(err != cudaSuccess){ \
+			std::cerr << "CUDA error at " << __FILE__ << ":" \
+			<< __LINE__ << ": " << cudaGetErrorString(err) << std::endl; \
+			std::exit(EXIT_FAILURE); \
+		}   \
+	}while(0)
+\end{lstlisting}
+
+
+
+\section{The CIFAR-10 Data Pipeline}
+\label{sec:p1-data}
+
+% [WRITE: 1 short paragraph — why this stage exists. A proof-of-concept forward pass
+%  already ran, but on a tensor filled with a constant and a single image. Training needs
+%  real labelled images in mini-batches. A hand-written loader reads the raw binary
+%  directly; normalisation happens inside the loader so only correct data leaves it.
+%  Cite the dataset here: \cite{krizhevsky2009learning}.]
+The data loader delivers the CIFAR-10 dataset~\cite{krizhevsky2009learning} to the network in the format required for proper training. The images are transferred to GPU memory, correctly shaped, labeled, and normalized, then grouped into mini-batches of 64. It reads the dataset from its raw form on disk and produces the tensors the network consumes. Normalisation occurs inside the loader, ensuring that incorrect data never reaches the network.
+
+\subsection{The Binary Format}
+\label{sec:p1-data-format}
+
+% [WRITE: 1 paragraph — the format. CIFAR-10 binary records are fixed-size: 1 label byte
+%  followed by 3072 pixel bytes (1024 R, 1024 G, 1024 B), one record after another, no
+%  header. Two consequences: (a) channels stored separately and in order already match
+%  NCHW, so no channel reshuffle; (b) fixed-size records mean no parsing logic — read one
+%  byte, read the next 3072, repeat. Reference Figure~\ref{fig:p1-cifar-record} if you want
+%  the record diagram (optional — see note below).]
+The CIFAR-10 dataset stores the images in plain binary format. It does not contain a header, a magic number, or a length field, so the files are structured as sequences of fixed-size records placed one after another. Each record is 3,073 bytes long, with a single byte representing the image’s label followed by the remaining bytes representing the pixel data. The pixel data are stored one colour channel at a time, with 1024 bytes for red and the same amount for green and blue. This structure is illustrated in Figure~\ref{fig:p1-cifar-record}.
+
+% [OPTIONAL TikZ: a single-record byte-layout strip — [label|1024 R|1024 G|1024 B]. I can
+%  give this if you want it; it earns ~1/3 page and makes the NCHW point visual. Your call.]
+\begin{figure}[ht]
+	\centering
+	\begin{tikzpicture}[x=1pt,y=1pt]
+		% one 3073-byte record, drawn to scale-ish
+		\def\lw{22}   % label width
+		\def\cw{130}  % channel width
+		\def\h{26}    % height
+		% label byte
+		\filldraw[fill=black!12] (0,0) rectangle (\lw,\h);
+		\node at (\lw/2,\h/2) {\scriptsize label};
+		% R
+		\filldraw[fill=red!14] (\lw,0) rectangle (\lw+\cw,\h);
+		\node at (\lw+\cw/2,\h/2) {\scriptsize 1024 bytes R};
+		% G
+		\filldraw[fill=green!14] (\lw+\cw,0) rectangle (\lw+2*\cw,\h);
+		\node at (\lw+1.5*\cw,\h/2) {\scriptsize 1024 bytes G};
+		% B
+		\filldraw[fill=blue!14] (\lw+2*\cw,0) rectangle (\lw+3*\cw,\h);
+		\node at (\lw+2.5*\cw,\h/2) {\scriptsize 1024 bytes B};
+		% brace for the 3072 pixel bytes
+		\draw[decorate,decoration={brace,amplitude=4pt},thin]
+		(\lw,\h+3) -- (\lw+3*\cw,\h+3)
+		node[midway,above=3pt] {\scriptsize 3072 pixel bytes};
+		% total width note
+		\node[below=4pt] at (\lw+1.5*\cw,0) {\scriptsize one 3073-byte record};
+	\end{tikzpicture}
+	\caption{Layout of one CIFAR-10 record: a single label byte followed by the three colour channels stored in full, one after another. The channel-major order already matches the NCHW layout cuDNN expects.}
+	\label{fig:p1-cifar-record}
+\end{figure}
+
+This structure is ideal because the channels are already stored in the order the network requires. The cuDNN library’s default tensor layout is NCHW, meaning that each colour channel occupies a contiguous block. As a result, the data loader doesn't have to rearrange the data and can load each image at offset $i \times 3072$. Moreover, because every record is the same fixed size, no complex parsing logic is required; instead, the program reads 1 label byte and then the remaining 3072 pixel bytes repeatedly until the file is exhausted. These conveniences make the loader logic a simple read loop.
+
+\subsection{Implementation}
+\label{sec:p1-data-impl}
+
+% [WRITE: 1 paragraph — the loader structure. Three functions: a primitive reading one
+%  file, a training loader calling it five times and concatenating, a test loader calling
+%  it once. Building the compound loaders on the primitive keeps byte-level logic in one
+%  place. Fills caller-provided vectors by reference (avoids copying tens of millions of
+%  floats). Reference Listing~\ref{lst:p1-loader}.]
+The \code{data\_loader.cu} file contains three functions that work together to load the images into the network. The basic \code{load\_cifar10\_batch} function shown in full in Listing~\ref{lst:p1-loader} is responsible for reading a single CIFAR-10 binary file. Two compound loaders build on this function: a training loader calls the primitive five times, once for each of the dataset’s five training files, concatenating the results into a large buffer; a test loader calls it once. With this hierarchy, the main \code{load\_cifar10\_batch} does the heavy low-level work while the other two functions are the ones getting called from the \code{main.cu} file. The functions pass the vectors by reference, avoiding expensive copies of tens of millions of floats and making data ownership explicit at the call site.
+
+\begin{lstlisting}[style=cuda, caption={The complete \code{load\_cifar10\_batch} function, which reads one CIFAR-10 binary file.}, label={lst:p1-loader}]
+	void load_cifar10_batch(const std::string& filename, std::vector<float>& pixels,
+	std::vector<uint8_t>& labels){
+		
+		//declare constants 
+		const int BATCH_SIZE = 10000;
+		const int LABEL_SIZE = 10000;
+		const int PIXEL_SIZE =  10000 * 32 * 32 * 3;
+		constexpr int PIXEL_SIZE_ONE_IMAGE = 3072;
+		
+		//open binary file
+		std::ifstream file(filename, std::ios::binary);
+		
+		//file opening error checking
+		if(!file.is_open()){
+			std::cerr << "Could not open file" << std::endl;
+			return;
+		}
+		
+		std::cout << "File opened successfully" << std::endl;
+		
+		//resize the vector to the exact length needed
+		pixels.resize(PIXEL_SIZE);
+		labels.resize(LABEL_SIZE);
+		
+		//temporary buffer for the pixel array of each image
+		uint8_t pixel_buffer[PIXEL_SIZE_ONE_IMAGE];
+		
+		//track how many images have been successfully loaded
+		int loaded = 0;
+		
+		//loop all the images
+		for(int i = 0; i < BATCH_SIZE; i++){
+			uint8_t label;
+			
+			//read the first byte that is a label
+			if(!file.read(reinterpret_cast<char*>(&label), 1)){
+				std::cerr << "Error loading label at index" << i << std::endl;
+				break;
+			}
+			//read the next 3072 pixel buffer array 
+			if(!file.read(reinterpret_cast<char*>(pixel_buffer), PIXEL_SIZE_ONE_IMAGE)){
+				std::cerr << "Error loading image at index" << i << std::endl;
+				break;
+			};
+			
+			//assign labels vector each label byte
+			labels[i] = label;
+			
+			// index for every start of the new pixel's image
+			int base = i * PIXEL_SIZE_ONE_IMAGE;
+			
+			//assign and normalize to range 0.0-1.0
+			for(int j = 0; j < PIXEL_SIZE_ONE_IMAGE; j++){
+				pixels[base+ j] = static_cast<float>(pixel_buffer[j]) / 255.0f;
+			}
+			
+			//increment the amount of images successfully loaded
+			loaded++;
+		}
+		
+		//resize based on the amount of successfully loaded images
+		pixels.resize(loaded * PIXEL_SIZE_ONE_IMAGE);
+		labels.resize(loaded);
+		
+		//close the file
+		file.close();
+		
+	}
+\end{lstlisting}
+
+% [WRITE: 1 paragraph — the three details that carry weight: (1) binary mode, or the
+%  runtime may translate bytes and corrupt pixels; (2) base = i * 3072 is the layout — the
+%  bug pixels[i] stored one pixel per image, type-correct so the compiler missed it, caught
+%  by inspecting values; (3) normalisation to [0,1] happens inside the loader, at the
+%  boundary, so preprocessing can't be forgotten downstream.]
+This function includes several important coding points. First, the file is opened in binary mode with \code{std::ios::binary}. This ensures the file opens in the correct format since it is not a text file and avoids bugs like corrupting pixel data by falsely translating it at runtime. Second, the indexing expression is the most important logical point in the code block because it computes the point or index where image $i$’s block of pixels begins in the output array. The indexing expression is: \code{base = i * PIXEL\_SIZE\_ONE\_IMAGE}. This indexing expression also helps explain how the record layout maps to array positions. Writing this expression incorrectly would cause a logical bug that the compiler can not catch. For example, indexing alone by $i$ instead of \code{base + j} would store a single value for each image rather than all 3072. Lastly, the normalization inside the loader function maps the 0-255 range to the 0.0-1.0 float range. Doing this inside the loader function avoids complicated pre-processing later, since the values that leave the loader and flow into the network are already in the correct format.
+
+\subsection{Batching}
+\label{sec:p1-data-batch}
+
+% [WRITE: 1 paragraph — lifting from one image to 64. Almost a single number, because
+%  every size was written as in_n * in_c * in_h * in_w, not baked in. With in_n = 64 the
+%  input is 196,608 floats; cuDNN handles the batch dimension internally. Then the measured
+%  payoff — the key result of this subsection.]
+Every buffer size in the implementation is computed from variable products, not hard-coded constants. This proved very beneficial when moving from processing one image at a time at the start to batches of 64 images because the resulting buffer size gets computed automatically. An example of a variable-produced size is \code{in\_n * in\_c * in\_h * in\_w}. So, changing only \code{in\_n} from 1 to 64 makes the input tensor $64 \times 3 \times 32 \times 32 = 196,608$ floats, and changing any of these dimensions scales the size automatically. Mini-batching improves each gradient step by estimating it from multiple images at once, providing a more stable estimate. The cuDNN library handles the batch dimension internally, so no changes were needed to accept a batch.
+
+% [WRITE: the batching-payoff result — forward time 1 img -> 64 img. NOTE: I need your
+%  canonical numbers here. The report says 0.087 ms -> 0.113 ms (64x work, 1.3x time). If
+%  those are from your run, use them. If not, tell me and leave a placeholder. Do NOT let
+%  me invent them.]
+Batching is also compatible with GPU architecture and how it executes work. Raising the batch size from 1 to 64 increased forward-pass time only from 0.087\,ms to 0.113\,ms. A batch of 64 $32 \times 32$ images comfortably and more fully occupies the TITAN RTX’s 72 streaming multiprocessors, so the card further approaches its real throughput. Mini-batching resulted in 64 times the work needing roughly $1.3$ times the time.
+
+\subsection{Verification}
+\label{sec:p1-data-verify}
+
+% [WRITE: 1 paragraph — two checks. (1) Counts: 50,000 train / 10,000 test, pixel-value
+%  counts, first training label decodes to 6 (frog). (2) Differential test: two different
+%  images produce different activations at every layer — proves the input genuinely flows
+%  through, not stale/constant data. Reference Table~\ref{tab:p1-data-verify}.]
+
+The data loader confirmation comes from three important checks made when it was finished, with debugging code that no longer exists in the codebase. For the first check, the total count of values was measured. The training set contains 153,600,000 pixel values, and the test set contains 30,720,000 values. These values check out considering these theoretical computations: $50,000 \times 3,072$ for the training set and $10,000 \times 3,072$ for the test set. For the second check, the output label of the first image, which decodes to label 6 (the “frog” class), matches the label of the first image loaded, confirming correct alignment.
+
+However, a correct count and correct image-label alignment do not confirm that the data flows properly through the network. For that reason, a third check is to run two different images through the network to confirm they produce different activations at every block. Table~\ref{tab:p1-data-verify} shows the results of that check, comparing a “frog” (image 0) and an “automobile” (image 5), which differ at the input and output of every block, confirming that the network accepts and modifies different inputs that propagate through the network. The values themselves provide logical confirmation, with the first automobile pixels having bigger values (0.62 against 0.23) than the frog’s, since the vehicle against the sky produces higher values than a frog on a dark background.
+
+\begin{table}[ht]
+	\centering
+	\begin{tabular}{lll}
+		\hline
+		\textbf{Quantity} & \textbf{Image 0 --- frog (label 6)} & \textbf{Image 5 --- automobile (label 1)} \\
+		\hline
+		First pixels   & 0.23, 0.17, 0.20 \dots & 0.62, 0.59, 0.60 \dots \\
+		Block 1 output & 0.028, 0.049 \dots     & 0.101, 0.107 \dots     \\
+		Block 3 output & 0.384, 0.415 \dots     & 0.461, 0.531 \dots     \\
+		\hline
+	\end{tabular}
+	\caption{Differential test: two different inputs produce different activations at every layer, confirming the input propagates through the whole network.}
+	\label{tab:p1-data-verify}
+\end{table}

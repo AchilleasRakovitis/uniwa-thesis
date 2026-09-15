@@ -68,6 +68,7 @@
 \graphicspath{{figures/}{../figures/}}
 \usepackage{booktabs}
 \usepackage[font=small,labelfont=bf,justification=centering]{caption}
+\usepackage[edges]{forest}
 
 % ---------------------------------------------------------------------
 %  Numbering per chapter:  (2.1), Figure 2.1, Table 2.1
@@ -94,7 +95,23 @@
 	language=C++,
 	morekeywords={__global__,__device__,__host__,__shared__,__syncthreads,
 		threadIdx,blockIdx,blockDim,gridDim,cudaMalloc,cudaMemcpy,
-		cudnnHandle_t,cublasHandle_t,dim3}
+		cudnnHandle_t,cublasHandle_t,dim3},
+	basicstyle=\ttfamily\footnotesize,
+	keywordstyle=\color{blue},
+	commentstyle=\color{green!50!black},
+	stringstyle=\color{red!70!black},
+	numbers=left,
+	numberstyle=\tiny\color{gray},
+	numbersep=8pt,
+	frame=single,
+	rulecolor=\color{black!30},
+	breaklines=true,
+	breakatwhitespace=true,
+	showstringspaces=false,
+	tabsize=4,
+	captionpos=b,
+	xleftmargin=15pt,
+	framexleftmargin=15pt,
 }
 
 \newcommand{\code}[1]{\textbf{\texttt{#1}}}
