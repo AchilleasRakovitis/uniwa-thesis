@@ -108,6 +108,8 @@ Each layer module is responsible for allocating its own weights, bias and output
 \subsection{Error Checking}
 \label{sec:p1-error-check}
 
+CUDA, cuDNN, and cuBLAS calls do not throw exceptions at runtime; instead, they return a status code indicating whether the call succeeded, which the caller must check manually. This approach is prone to silent errors that can be hard to identify and fix in a large codebase. Common silent errors might include a wrong argument, an invalid descriptor, or a memory allocation that did not succeed. To avoid this, every library call in the codebase is wrapped in one of the following three macros: \code{CHECK\_CUDA}, \code{CHECK\_CUDNN}, and \code{CHECK\_CUBLAS}. The \code{CHECK\_CUDA} macro is shown below in Listing~\ref{lst:p1-checkcuda}. Each macro prints the library’s error string, along with the exact file and line, before exiting. The two macros not shown are structurally and logically identical to \code{CHECK\_CUDA}.
+
 \begin{lstlisting}[style=cuda, caption={The \code{CHECK\_CUDA} macro, which wraps every CUDA call and reports the exact file and line of a failure.}, label={lst:p1-checkcuda}]
 	#define CHECK_CUDA(call) \
 	do{ \
@@ -120,7 +122,7 @@ Each layer module is responsible for allocating its own weights, bias and output
 	}while(0)
 \end{lstlisting}
 
-
+The macro body is wrapped in a \code{do \{…\} while(0)} block, the standard idiom for a multi-statement macro. This construct ensures the macro behaves as a single statement so it can be correctly evaluated when used inside an \code{if} statement without breaking the branch. The \code{\_\_FILE\_\_} and \code{\_\_LINE\_\_} preprocessor macros point directly at the correct file and line of the failing operation. Wrapping every CUDA, cuDNN, and cuBLAS call in those macros improves debugging and saves the programmer time because it points directly to the exact operation that caused the error.
 
 \section{The CIFAR-10 Data Pipeline}
 \label{sec:p1-data}
@@ -305,4 +307,253 @@ However, a correct count and correct image-label alignment do not confirm that t
 	\end{tabular}
 	\caption{Differential test: two different inputs produce different activations at every layer, confirming the input propagates through the whole network.}
 	\label{tab:p1-data-verify}
+\end{table}
+
+\section{The Forward Pass}
+\label{sec:p1-forward}
+
+% [WRITE: 1 short paragraph — the stage hand-off. The data pipeline (§\ref{sec:p1-data})
+%  delivers normalised tensors in GPU memory; the forward pass must turn a batch of them
+%  into class scores and then a scalar loss. Three stages: conv blocks (features), dense
+%  head (10 scores), loss (the value to minimise), chained output-to-input, no copies.
+%  Name the three subsections that follow.]
+The forward pass receives the normalized image tensors stored in GPU memory and turns them into predictions. It processes a batch of 64 images, produces 10 class scores per image, and then computes a single scalar loss that measures how wrong those scores are. The process completes in three major blocks. Three convolutional layers extract spatial features from the images, three fully connected layers collapse those features into the ten class scores, and a loss block with one layer reduces the scores to the value the network will try to minimize. The layers are chained so the output of one layer becomes the input to the next, with no intermediate copies. Each major block is described in turn: the convolutional block (§\ref{sec:p1-conv-block}), the fully-connected block (§\ref{sec:p1-fc-block}) and the loss (§\ref{sec:p1-loss}).
+
+
+\subsection{The Convolutional Block}
+\label{sec:p1-conv-block}
+
+% [WRITE: 1 paragraph — intent + framing decision. The block must extract features from
+%  the input tensor. The phase 1 decision: build it entirely from cuDNN primitives, not a
+%  hand-written kernel, so the baseline is a trusted reference the phase 2 custom
+%  convolution is measured against. Each block is four chained cuDNN operations:
+%  convolution, bias, ReLU, 2x2 max pool. Reference Figure~\ref{fig:p1-conv-block}.]
+The first stage is the convolutional block, which extracts features from the image tensors. For phase 1, this block is implemented entirely with cuDNN primitives rather than hand-written CUDA kernels because the goal is a correct trusted baseline against which the phase 2 custom convolution can be measured. Each layer uses the same sequence of four cuDNN operations: convolution, bias addition, ReLU activation, and $2 \times 2$ max pooling shown end to end in Figure~\ref{fig:p1-conv-block}. Channel counts and spatial sizes are the main parameters that change from one layer to the next.
+
+\begin{figure}[ht]
+	\centering
+	\begin{tikzpicture}[
+		node distance=6mm and 8mm,
+		box/.style={draw, rounded corners, minimum height=9mm, minimum width=17mm, font=\small, align=center},
+		io/.style={font=\footnotesize\ttfamily, align=center},
+		>=Stealth
+		]
+		\node[io] (in) {[64,3,\\32,32]};
+		\node[box, right=of in]  (conv) {Conv\\3$\times$3};
+		\node[box, right=of conv] (bias) {$+$ bias};
+		\node[box, right=of bias] (relu) {ReLU};
+		\node[box, right=of relu] (pool) {MaxPool\\2$\times$2};
+		\node[io, right=of pool]  (out) {[64,16,\\16,16]};
+		
+		\draw[->] (in)   -- (conv);
+		\draw[->] (conv) -- (bias);
+		\draw[->] (bias) -- (relu);
+		\draw[->] (relu) -- (pool);
+		\draw[->] (pool) -- (out);
+	\end{tikzpicture}
+	\caption{One convolutional block: convolution, bias addition, ReLU and 2$\times$2 max pooling, chained. Tensor shapes shown for block~1, which maps $[64,3,32,32]$ to $[64,16,16,16]$.}
+	\label{fig:p1-conv-block}
+\end{figure}
+
+Every parameter a convolutional layer needs is bundled into one structure, the \code{convLayer} built once for every layer by the \code{create\_layer} function called in \code{main.cu}. Grouping the parameters in a struct means each layer receives a single object rather than tracking each buffer and descriptor as loose variables, further reinforcing the ownership concept of Section~\ref{sec:p1-arch}. Table~\ref{tab:p1-convlayer-state} lists the struct's contents and groups them by role. These roles are: the cuDNN descriptors of all types; the chosen forward algorithm, described in more detail later in the chapter; the device's buffers holding the weights and the layer’s outputs; and the gradient buffers used later in backpropagation.
+
+\begin{table}[ht]
+	\centering
+	\begin{tabular}{ll}
+		\hline
+		\textbf{Group} & \textbf{Contents} \\
+		\hline
+		Descriptors  & input, output, pooled-output, bias, filter, convolution, activation, pooling \\
+		Algorithm    & forward algorithm and its workspace size \\
+		Parameters   & filter and bias weights (device memory) \\
+		Activations  & convolution output and pooled output (device memory) \\
+		Gradients    & filter, bias, input, and conv-output gradients (device memory) \\
+		\hline
+	\end{tabular}
+	\caption{The state bundled into one \code{convLayer} struct, grouped by role. Each block owns one such struct, built by \code{create\_layer}.}
+	\label{tab:p1-convlayer-state}
+\end{table}
+
+% [WRITE: 1 paragraph — the create/forward split + descriptors as a repeated pattern.
+%  cuDNN needs every tensor's shape declared up front through descriptors; the resolution
+%  was to build them once in create_* and reuse them each forward call, so the per-iteration
+%  cost is the operations alone. The convolution descriptor is shown in
+%  Listing~\ref{lst:p1-conv-desc} as the representative case; the filter, bias, activation
+%  and pooling descriptors are configured the same way, their parameters collected in
+%  Table~\ref{tab:p1-conv-desc}. Cite \cite{nvidia_cudnn_docs}.]
+At the beginning, the cuDNN library needs to establish the shape and configuration of everything it will process. This is done with descriptor objects. The most basic are the tensor descriptors, which store a tensor’s layout and dimensions. Listing~\ref{lst:p1-tensor-desc} shows a tensor descriptor in the codebase. It describes how the output tensor is formed in NCHW order, followed by its dimensions (batch, channel count, height, width). Every tensor used in the code for the convolution output, bias, and pooled output is described with structurally identical calls, differing only in the dimensions passed. Every tensor descriptor gets initialised once in the \code{create\_*} of each block and get reused on every forward call. This ensures that the per-iteration cost is only the operations themselves and not repeated setup calls~\cite{nvidia_cudnn_docs}.
+
+\begin{lstlisting}[style=cuda, caption={Configuring a tensor descriptor. Every tensor in the block is described this way.}, label={lst:p1-tensor-desc}]
+	CHECK_CUDNN(cudnnSetTensor4dDescriptor(
+	layer.output_desc,
+	CUDNN_TENSOR_NCHW,
+	CUDNN_DATA_FLOAT,
+	layer.out_n,
+	layer.out_c,
+	layer.out_h,
+	layer.out_w
+	));
+\end{lstlisting}
+
+Operations like convolution, pooling, and ReLU activation are configured similarly through their own descriptors. The parameters used and collected are shown in Table~\ref{tab:p1-conv-desc}. The convolution padding is set to \code{kernel\_size / 2}, which implements a one-pixel border for a $3 \times 3$ filter and is known as same-padding, keeping the same spatial size for the output. The mode is \code{CROSS\_CORRELATION}, which differs from direct convolution in whether the filter is flipped before it is applied. Deep-learning libraries conventionally omit the flip because the distinction does not matter, since the weights are learned to suit whichever operation is used. The remaining settings such as the convolution’s stride, the lack of dilation, single-precision accumulation, and the $2 \times 2$ max pooling with stride 2, are left to the table.
+
+\begin{table}[ht]
+	\centering
+	\begin{tabular}{lll}
+		\hline
+		\textbf{Descriptor} & \textbf{Parameter} & \textbf{Value} \\
+		\hline
+		convolution & padding      & \code{kernel\_size/2} (=1 for 3$\times$3) \\
+		& stride       & 1, 1 \\
+		& dilation     & 1, 1 \\
+		& mode         & \code{CROSS\_CORRELATION} \\
+		& compute type & \code{CUDNN\_DATA\_FLOAT} \\
+		\hline
+		pooling     & window       & 2$\times$2 \\
+		& stride       & 2, 2 \\
+		& mode         & \code{POOLING\_MAX} \\
+		\hline
+		activation  & mode         & \code{ACTIVATION\_RELU} \\
+		\hline
+	\end{tabular}
+	\caption{cuDNN operation-descriptor parameters for one convolutional block.}
+	\label{tab:p1-conv-desc}
+\end{table}
+
+% [WRITE: 1 paragraph — the algorithm choice, briefly, with the punchline deferred.
+%  cuDNN can pick a convolution algorithm automatically (Find*); the layer queries it and
+%  stores an algorithm for the forward call. The reason the choice was later fixed to one
+%  specific algorithm is a finding in its own right, deferred to §\ref{sec:p1-pinned}.
+%  No table, no snippet — one short forward-referencing paragraph.]
+The cuDNN library can automatically select the best convolution algorithm by timing them and returning the fastest one. This happens when each layer is created, as the code queries and stores the fastest one for the forward call to use. This proved unreliable for a stable benchmark due to non-deterministic behavior, which is examined further in Section~\ref{sec:p1-pinned}, so each layer was pinned to a specific algorithm instead.
+
+% [WRITE: 1 paragraph — the four chained ops + the beta exception. forward_layer runs the
+%  four calls in order (Listing~\ref{lst:p1-conv-forward}); each computes
+%  result = alpha*op + beta*existing (alpha/beta from Ch.3, refer back). alpha=1 throughout;
+%  beta=0 overwrites, EXCEPT the bias add, which uses beta=1 to accumulate onto the conv
+%  result in place. That single exception is why the convention is worth stating.]
+Within the \code{forward\_layer} function, the four operations run in sequence, with each operation writing to a buffer that is passed as input to the next. Each of the four cuDNN operations takes two initialized scalar factors, $\alpha$ and $\beta$, and computes the result $\alpha \times \mathrm{operation} + \beta \times \mathrm{existing}$ as introduced in Chapter~3. The scalar $\alpha$ is 1 for every operation, and $\beta$ is 0 for every operation except one. The scalar $\beta$ is 1 to accumulate the result into its output buffer and 0 to overwrite it. Hence, $\beta$ is 1 only for the bias addition operation, where the bias must be added onto the already computed convolution result in the buffer.
+
+\FloatBarrier
+\begin{lstlisting}[style=cuda, caption={The four chained cuDNN calls of \code{forward\_layer}. The bias add accumulates ($\beta=1$); the others overwrite ($\beta=0$).}, label={lst:p1-conv-forward}]
+	void forward_layer(cudnnHandle_t cudnn, convLayer& layer, float* d_input, void* d_workspace){
+		const float alpha = 1.0f;
+		const float beta_overwrite = 0.0f;
+		const float beta_accumulate = 1.0f;
+		
+		CHECK_CUDNN(cudnnConvolutionForward(
+		cudnn,
+		&alpha,
+		layer.input_desc,
+		d_input,
+		layer.filter_desc,
+		layer.d_filter,
+		layer.conv_desc,
+		layer.algo,
+		d_workspace,
+		layer.workspace_bytes,
+		&beta_overwrite,
+		layer.output_desc,
+		layer.d_conv_out
+		));
+		
+		//Bias (accumulate onto conv results)
+		CHECK_CUDNN(cudnnAddTensor(
+		cudnn,
+		&alpha,
+		layer.bias_desc,
+		layer.d_bias,
+		&beta_accumulate,
+		layer.output_desc,
+		layer.d_conv_out
+		));
+		
+		//ReLU (in place)
+		CHECK_CUDNN(cudnnActivationForward(
+		cudnn,
+		layer.relu_desc,
+		&alpha,
+		layer.output_desc,
+		layer.d_conv_out,
+		&beta_overwrite,
+		layer.output_desc,
+		layer.d_conv_out
+		));
+		
+		//Max Pool
+		CHECK_CUDNN(cudnnPoolingForward(
+		cudnn,
+		layer.pool_desc,
+		&alpha,
+		layer.output_desc,
+		layer.d_conv_out,
+		&beta_overwrite,
+		layer.pool_out_desc,
+		layer.d_pool_out
+		));
+		
+	}
+\end{lstlisting}
+
+% [WRITE: 1 paragraph — the shape funnel. Across the three blocks channels rise
+%  3->16->32->64 while spatial size halves 32->16->8->4 at each pool: resolution traded for
+%  feature depth (ties to Ch.2). This is the shape the dense head inherits.
+%  Reference Table~\ref{tab:p1-conv-shapes}.]
+Across the three convolutional layers, the tensor is reshaped consistently: The channel count rises while the spatial size halves at each pooling step. In the thesis network, the channel count rises from 3 to 16, then to 32, and finally to 64. The spatial size goes from 32 to 16, then to 8, and then to 4. So the final tensor that the first fully connected layer receives from the last convolution layer is [64, 64, 4, 4], meaning 64 images with 64 channels each and a spatial size of $4 \times 4$. This is a concrete instance of the theoretical trade-off in convolution between spatial resolution and feature depth introduced in Chapter 2.
+
+\begin{table}[!ht]
+	\centering
+	\begin{tabular}{lccc}
+		\hline
+		\textbf{Layer} & \textbf{Channels} & \textbf{Conv output} & \textbf{After pool} \\
+		\hline
+		1 & 3 $\to$ 16  & $[64, 16, 32, 32]$ & $[64, 16, 16, 16]$ \\
+		2 & 16 $\to$ 32 & $[64, 32, 16, 16]$ & $[64, 32, 8, 8]$ \\
+		3 & 32 $\to$ 64 & $[64, 64, 8, 8]$   & $[64, 64, 4, 4]$ \\
+		\hline
+	\end{tabular}
+	\caption{Tensor shapes $[N, C, H, W]$ through the three convolutional blocks (batch $N=64$).}
+	\label{tab:p1-conv-shapes}
+\end{table}
+
+\subsection{The Fully-Connected Block}
+\label{sec:p1-fc-block}
+
+% [WRITE: 1 paragraph — the hand-off + why cuBLAS. The conv blocks produce [64,64,4,4];
+%  flattened per image that is 1024 features. The FC block's job: map those features to the
+%  10 class scores. An FC layer is a matrix multiplication (Y = X W^T + b), so it is built
+%  on cuBLAS (SGEMM) rather than cuDNN — a different library for a different operation.
+%  The block runs three FC layers: 1024 -> 512 -> 256 -> 10.]
+
+% [WRITE: 1 paragraph — the three steps of forward_fc_layer + the column-major issue,
+%  deferred to the detail already in Ch.3. Each FC layer runs: (1) SGEMM for X W^T,
+%  (2) a custom bias-add kernel, (3) an optional ReLU. The SGEMM is where cuBLAS's
+%  column-major convention meets the row-major data; the OP_T/OP_N choice that resolves it
+%  was explained in Chapter~3 (§ref), so here it is applied, not re-derived. Reference
+%  Listing~\ref{lst:p1-fc-forward} and the argument table Table~\ref{tab:p1-sgemm-args}.
+%  Cite \cite{nvidia_cublas_docs}.]
+
+\begin{lstlisting}[style=cuda, caption={The SGEMM call of \code{forward\_fc\_layer}: $Y = X W^\top$ in cuBLAS's column-major view.}, label={lst:p1-fc-forward}]
+\end{lstlisting}
+
+\begin{table}[!ht]
+	\centering
+	% [TABLE: the SGEMM arguments — Argument | Value | Meaning. Rows: op(A)=OP_T, op(B)=OP_N,
+	%  m=O, n=N, k=I, alpha, A=W + lda, B=X + ldb, beta, C=Y + ldc. I'll give the tabular.]
+	\caption{Arguments of the \code{cublasSgemm} call in the fully-connected forward pass.}
+	\label{tab:p1-sgemm-args}
+\end{table}
+
+% [WRITE: 1 paragraph — the two remaining steps as decisions. (1) Bias add: cuBLAS has no
+%  bias-add, so a small custom kernel (add_bias_kernel) adds the per-neuron bias after the
+%  GEMM — unlike the conv block, where cuDNN's AddTensor did it. (2) ReLU is conditional:
+%  applied to FC1 and FC2 but NOT FC3, whose raw outputs are the logits the loss stage
+%  needs. One flag, apply_relu, selects this per layer. Reference Table~\ref{tab:p1-fc-shapes}.]
+
+\begin{table}[!ht]
+	\centering
+	% [TABLE: FC funnel — Layer | in -> out | ReLU?. Rows: FC1 1024->512 yes,
+	%  FC2 512->256 yes, FC3 256->10 no. I'll give the tabular.]
+	\caption{The three fully-connected layers of the classifier head.}
+	\label{tab:p1-fc-shapes}
 \end{table}

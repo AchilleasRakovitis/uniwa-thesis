@@ -95,7 +95,13 @@
 	language=C++,
 	morekeywords={__global__,__device__,__host__,__shared__,__syncthreads,
 		threadIdx,blockIdx,blockDim,gridDim,cudaMalloc,cudaMemcpy,
-		cudnnHandle_t,cublasHandle_t,dim3},
+		cudnnHandle_t,cublasHandle_t,dim3,
+		CHECK_CUDNN,CHECK_CUDA,CHECK_CUBLAS,
+		cudnnSetTensor4dDescriptor,cudnnSetConvolution2dDescriptor,
+		cudnnConvolutionForward,cudnnAddTensor,cudnnActivationForward,
+		cudnnPoolingForward,cublasSgemm,
+		CUDNN_TENSOR_NCHW,CUDNN_DATA_FLOAT,CUDNN_CROSS_CORRELATION,
+		CUDNN_POOLING_MAX,CUDNN_ACTIVATION_RELU},
 	basicstyle=\ttfamily\footnotesize,
 	keywordstyle=\color{blue},
 	commentstyle=\color{green!50!black},
@@ -128,6 +134,9 @@
 {\normalfont\fontsize{12}{14}\bfseries}{\thesection}{1em}{}
 \titleformat{\subsection}[hang]
 {\normalfont\fontsize{11}{13}\bfseries}{\thesubsection}{1em}{}
+
+
+\usepackage{placeins}
 
 % ---------------------------------------------------------------------
 %  Alphabetical index of terms  (required by the Οδηγίες)
