@@ -282,6 +282,20 @@ Every buffer size in the implementation is computed from variable products, not 
 %  me invent them.]
 Batching is also compatible with GPU architecture and how it executes work. Raising the batch size from 1 to 64 increased forward-pass time only from 0.087\,ms to 0.113\,ms. A batch of 64 $32 \times 32$ images comfortably and more fully occupies the TITAN RTX’s 72 streaming multiprocessors, so the card further approaches its real throughput. Mini-batching resulted in 64 times the work needing roughly $1.3$ times the time.
 
+Before the network can process the images, they must be moved from host memory to device memory, since CUDA and cuDNN need to read the data from the device’s memory. This happens with a two-step CUDA function pattern used throughout the codebase. The first function is \code{cudaMalloc()}, which, similar to the C language’s \code{malloc()}, reserves a block of device memory and returns a pointer to it. The second function is \code{cudaMemcpy()}, which copies bytes across the host-device pair in the direction given by its last argument, providing a safe way to copy buffer data. The Listing~\ref{lst:p1-malloc} below shows two instances of these 2 functions being used in the dataset upload to the device. The same two functions and functionality are used for every bias, weight, and activation buffer in the network in the codebase~\cite{nvidia_cuda_guide}.
+
+\needspace{12\baselineskip}
+\begin{lstlisting}[style=cuda, caption={Allocating device memory and copying the dataset from host to device. Every device buffer in the network is allocated and filled the same way.}, label={lst:p1-malloc}]
+	// allocate device memory for the whole training set
+	CHECK_CUDA(cudaMalloc(&d_train_images,
+	(size_t)num_train * image_size * sizeof(float)));
+	
+	// copy the pixels from host (CPU) memory to device (GPU) memory
+	CHECK_CUDA(cudaMemcpy(d_train_images, pixels.data(),
+	(size_t)num_train * image_size * sizeof(float),
+	cudaMemcpyHostToDevice));
+\end{lstlisting}
+
 \subsection{Verification}
 \label{sec:p1-data-verify}
 
@@ -374,6 +388,20 @@ Every parameter a convolutional layer needs is bundled into one structure, the \
 	\label{tab:p1-convlayer-state}
 \end{table}
 
+Memory allocated for each resource buffer must be freed, as in C, and every cuDNN descriptor must be destroyed. This happens for every layer in the \code{destroy\_layer} function. Listing~\ref{lst:p1-destroy} below shows a small part of this function and the CUDA and cuDNN functions it uses. Keeping this functionality inside the layer strongly supports the ownership rule introduced in Section~\ref{sec:p1-arch}, so repeating the building and tearing down of the network does not cause memory leaks.
+
+\begin{lstlisting}[style=cuda, caption={Releasing a layer's resources in \code{destroy\_layer}. Each buffer and descriptor the layer created is released with a matching call.}, label={lst:p1-destroy}]
+	// free the layer's device buffers
+	CHECK_CUDA(cudaFree(layer.d_filter));
+	CHECK_CUDA(cudaFree(layer.d_bias));
+	// ... the layer's remaining buffers are freed the same way
+	
+	// destroy the layer's cuDNN descriptors
+	CHECK_CUDNN(cudnnDestroyTensorDescriptor(layer.output_desc));
+	CHECK_CUDNN(cudnnDestroyConvolutionDescriptor(layer.conv_desc));
+	// ... the layer's remaining descriptors are destroyed the same way
+\end{lstlisting}
+
 % [WRITE: 1 paragraph — the create/forward split + descriptors as a repeated pattern.
 %  cuDNN needs every tensor's shape declared up front through descriptors; the resolution
 %  was to build them once in create_* and reuse them each forward call, so the per-iteration
@@ -383,6 +411,7 @@ Every parameter a convolutional layer needs is bundled into one structure, the \
 %  Table~\ref{tab:p1-conv-desc}. Cite \cite{nvidia_cudnn_docs}.]
 At the beginning, the cuDNN library needs to establish the shape and configuration of everything it will process. This is done with descriptor objects. The most basic are the tensor descriptors, which store a tensor’s layout and dimensions. Listing~\ref{lst:p1-tensor-desc} shows a tensor descriptor in the codebase. It describes how the output tensor is formed in NCHW order, followed by its dimensions (batch, channel count, height, width). Every tensor used in the code for the convolution output, bias, and pooled output is described with structurally identical calls, differing only in the dimensions passed. Every tensor descriptor gets initialised once in the \code{create\_*} of each block and get reused on every forward call. This ensures that the per-iteration cost is only the operations themselves and not repeated setup calls~\cite{nvidia_cudnn_docs}.
 
+\needspace{10\baselineskip}
 \begin{lstlisting}[style=cuda, caption={Configuring a tensor descriptor. Every tensor in the block is described this way.}, label={lst:p1-tensor-desc}]
 	CHECK_CUDNN(cudnnSetTensor4dDescriptor(
 	layer.output_desc,
@@ -434,7 +463,6 @@ The cuDNN library can automatically select the best convolution algorithm by tim
 %  result in place. That single exception is why the convention is worth stating.]
 Within the \code{forward\_layer} function, the four operations run in sequence, with each operation writing to a buffer that is passed as input to the next. Each of the four cuDNN operations takes two initialized scalar factors, $\alpha$ and $\beta$, and computes the result $\alpha \times \mathrm{operation} + \beta \times \mathrm{existing}$ as introduced in Chapter~3. The scalar $\alpha$ is 1 for every operation, and $\beta$ is 0 for every operation except one. The scalar $\beta$ is 1 to accumulate the result into its output buffer and 0 to overwrite it. Hence, $\beta$ is 1 only for the bias addition operation, where the bias must be added onto the already computed convolution result in the buffer.
 
-\FloatBarrier
 \begin{lstlisting}[style=cuda, caption={The four chained cuDNN calls of \code{forward\_layer}. The bias add accumulates ($\beta=1$); the others overwrite ($\beta=0$).}, label={lst:p1-conv-forward}]
 	void forward_layer(cudnnHandle_t cudnn, convLayer& layer, float* d_input, void* d_workspace){
 		const float alpha = 1.0f;
@@ -524,6 +552,32 @@ Across the three convolutional layers, the tensor is reshaped consistently: The 
 %  10 class scores. An FC layer is a matrix multiplication (Y = X W^T + b), so it is built
 %  on cuBLAS (SGEMM) rather than cuDNN — a different library for a different operation.
 %  The block runs three FC layers: 1024 -> 512 -> 256 -> 10.]
+After the last convolutional layer, the batch of 64 images is left at [64, 64, 4, 4]. This tensor is flattened, resulting in 1024 features per image. The fully connected block, which consists of three fully connected layers, needs to map these features to the ten class scores. A fully connected layer ideally computes its outputs via matrix multiplication. As described earlier in Section~\ref{sec:cublas-gemm-map}, the expression is $Y = XW^\top + b$, and the ideal library for matrix multiplication is cuBLAS, specifically the \code{SGEMM} routine. As with the convolutional layers, each layer’s state is stored in an \code{fcLayer} struct, shown in Listing~\ref{lst:p1-fclayer-struct}. This structure carries fewer descriptors because pooling and convolution are not performed in the fully-connected layer block, and it adds a boolean \code{apply\_relu} flag whose functionality is described below. The three fully connected layers reduce the outputs from 1024 to 512, then to 256, and finally to the 10 class scores.
+
+\begin{lstlisting}[style=cuda, caption={The \code{fcLayer} struct. It carries fewer descriptors than \code{convLayer}, and adds an \code{apply\_relu} flag.}, label={lst:p1-fclayer-struct}]
+	struct fcLayer{
+		// Descriptors
+		cudnnTensorDescriptor_t output_desc;
+		cudnnActivationDescriptor_t relu_desc;
+		
+		// GPU Data
+		float* d_bias;
+		float* d_weights;
+		float* d_output;
+		
+		// Gradients
+		float* d_grad_weights;
+		float* d_grad_bias;
+		float* d_grad_input;
+		float* d_grad_preact;
+		
+		// Dimensions
+		int in_features, out_features, batch_size;
+		
+		// Configuration
+		bool apply_relu;
+	};
+\end{lstlisting}
 
 % [WRITE: 1 paragraph — the three steps of forward_fc_layer + the column-major issue,
 %  deferred to the detail already in Ch.3. Each FC layer runs: (1) SGEMM for X W^T,
@@ -532,18 +586,45 @@ Across the three convolutional layers, the tensor is reshaped consistently: The 
 %  was explained in Chapter~3 (§ref), so here it is applied, not re-derived. Reference
 %  Listing~\ref{lst:p1-fc-forward} and the argument table Table~\ref{tab:p1-sgemm-args}.
 %  Cite \cite{nvidia_cublas_docs}.]
-
-\begin{lstlisting}[style=cuda, caption={The SGEMM call of \code{forward\_fc\_layer}: $Y = X W^\top$ in cuBLAS's column-major view.}, label={lst:p1-fc-forward}]
+For each of the three fully connected layers, 3 processes are performed: a cuBLAS SGEMM for matrix multiplication, a bias addition, and an optional ReLU activation. For the cuBLAS SGEMM routine, a very crucial detail needs attention. The order in which cuBLAS stores matrices is column-major, while the network’s data is row-major. As mentioned in Section~\ref{sec:cublas-gemm-map}, the solution is to pass the matrix as its transpose. The transpose flags that reconcile this are \code{CUBLAS\_OP\_T} on the weights and \code{CUBLAS\_OP\_N} on the input. Listing~\ref{lst:p1-fc-forward} provides the full code snippet of the SGEMM call, and Table~\ref{tab:p1-sgemm-args} decodes each argument~\cite{nvidia_cublas_docs}.
+\
+\begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={The SGEMM call of \code{forward\_fc\_layer}: $Y = X W^\top$ in cuBLAS's column-major view.}, label={lst:p1-fc-forward}]
+	CHECK_CUBLAS(cublasSgemm(
+	cublas,
+	CUBLAS_OP_T,          // transpose W
+	CUBLAS_OP_N,          // no transpose on X
+	layer.out_features,   // m = O
+	layer.batch_size,     // n = N
+	layer.in_features,    // k = I
+	&alpha,               // (*$\alpha$*) = 1.0
+	layer.d_weights, layer.in_features,   // A = W, lda
+	d_input,         layer.in_features,   // B = X, ldb
+	&beta_overwrite,      // (*$\beta$*) = 0.0
+	layer.d_output,  layer.out_features   // C = Y, ldc
+	));
 \end{lstlisting}
 
 \begin{table}[!ht]
 	\centering
-	% [TABLE: the SGEMM arguments — Argument | Value | Meaning. Rows: op(A)=OP_T, op(B)=OP_N,
-	%  m=O, n=N, k=I, alpha, A=W + lda, B=X + ldb, beta, C=Y + ldc. I'll give the tabular.]
+	\begin{tabular}{lll}
+		\hline
+		\textbf{Argument} & \textbf{Value} & \textbf{Meaning} \\
+		\hline
+		op($A$) & \code{CUBLAS\_OP\_T} & transpose the weight matrix $W$ \\
+		op($B$) & \code{CUBLAS\_OP\_N} & leave the input $X$ untransposed \\
+		$m$ & \code{out\_features} & rows of the result ($O$, output neurons) \\
+		$n$ & \code{batch\_size}   & columns of the result ($N$, batch size) \\
+		$k$ & \code{in\_features}  & shared inner dimension ($I$, input features) \\
+		$\alpha$ & 1.0 & scales the product \\
+		$A$, lda & $W$, \code{in\_features} & weights and leading dimension \\
+		$B$, ldb & $X$, \code{in\_features} & input and leading dimension \\
+		$\beta$ & 0.0 & overwrites the output \\
+		$C$, ldc & $Y$, \code{out\_features} & output and leading dimension \\
+		\hline
+	\end{tabular}
 	\caption{Arguments of the \code{cublasSgemm} call in the fully-connected forward pass.}
 	\label{tab:p1-sgemm-args}
 \end{table}
-
 % [WRITE: 1 paragraph — the two remaining steps as decisions. (1) Bias add: cuBLAS has no
 %  bias-add, so a small custom kernel (add_bias_kernel) adds the per-neuron bias after the
 %  GEMM — unlike the conv block, where cuDNN's AddTensor did it. (2) ReLU is conditional:
@@ -552,8 +633,15 @@ Across the three convolutional layers, the tensor is reshaped consistently: The 
 
 \begin{table}[!ht]
 	\centering
-	% [TABLE: FC funnel — Layer | in -> out | ReLU?. Rows: FC1 1024->512 yes,
-	%  FC2 512->256 yes, FC3 256->10 no. I'll give the tabular.]
+	\begin{tabular}{lcc}
+		\hline
+		\textbf{Layer} & \textbf{In $\to$ Out} & \textbf{ReLU} \\
+		\hline
+		FC1 & 1024 $\to$ 512 & yes \\
+		FC2 & 512 $\to$ 256  & yes \\
+		FC3 & 256 $\to$ 10   & no \\
+		\hline
+	\end{tabular}
 	\caption{The three fully-connected layers of the classifier head.}
 	\label{tab:p1-fc-shapes}
 \end{table}
