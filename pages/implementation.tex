@@ -552,7 +552,7 @@ Across the three convolutional layers, the tensor is reshaped consistently: The 
 %  10 class scores. An FC layer is a matrix multiplication (Y = X W^T + b), so it is built
 %  on cuBLAS (SGEMM) rather than cuDNN — a different library for a different operation.
 %  The block runs three FC layers: 1024 -> 512 -> 256 -> 10.]
-After the last convolutional layer, the batch of 64 images is left at [64, 64, 4, 4]. This tensor is flattened, resulting in 1024 features per image. The fully connected block, which consists of three fully connected layers, needs to map these features to the ten class scores. A fully connected layer ideally computes its outputs via matrix multiplication. As described earlier in Section~\ref{sec:cublas-gemm-map}, the expression is $Y = XW^\top + b$, and the ideal library for matrix multiplication is cuBLAS, specifically the \code{SGEMM} routine. As with the convolutional layers, each layer’s state is stored in an \code{fcLayer} struct, shown in Listing~\ref{lst:p1-fclayer-struct}. This structure carries fewer descriptors because pooling and convolution are not performed in the fully-connected layer block, and it adds a boolean \code{apply\_relu} flag whose functionality is described below. The three fully connected layers reduce the outputs from 1024 to 512, then to 256, and finally to the 10 class scores.
+After the last convolutional layer, the batch of 64 images is left at [64, 64, 4, 4]. This tensor is flattened, resulting in 1024 features per image. The fully connected block, which consists of three fully connected layers, needs to map these features to the ten class scores. A fully connected layer computes its outputs via matrix multiplication. As described earlier in Section~\ref{sec:cublas-gemm-map}, the expression is $Y = XW^\top + b$, and the ideal library for matrix multiplication is cuBLAS, specifically the \code{SGEMM} routine. As with the convolutional layers, each layer’s state is stored in an \code{fcLayer} struct, shown in Listing~\ref{lst:p1-fclayer-struct}. This structure carries fewer descriptors because pooling and convolution are not performed in the fully-connected layer block, and it adds a boolean \code{apply\_relu} flag whose functionality is described below. The three fully connected layers reduce the outputs from 1024 to 512, then to 256, and finally to the 10 class scores.
 
 \begin{lstlisting}[style=cuda, caption={The \code{fcLayer} struct. It carries fewer descriptors than \code{convLayer}, and adds an \code{apply\_relu} flag.}, label={lst:p1-fclayer-struct}]
 	struct fcLayer{
@@ -586,8 +586,8 @@ After the last convolutional layer, the batch of 64 images is left at [64, 64, 4
 %  was explained in Chapter~3 (§ref), so here it is applied, not re-derived. Reference
 %  Listing~\ref{lst:p1-fc-forward} and the argument table Table~\ref{tab:p1-sgemm-args}.
 %  Cite \cite{nvidia_cublas_docs}.]
-For each of the three fully connected layers, 3 processes are performed: a cuBLAS SGEMM for matrix multiplication, a bias addition, and an optional ReLU activation. For the cuBLAS SGEMM routine, a very crucial detail needs attention. The order in which cuBLAS stores matrices is column-major, while the network’s data is row-major. As mentioned in Section~\ref{sec:cublas-gemm-map}, the solution is to pass the matrix as its transpose. The transpose flags that reconcile this are \code{CUBLAS\_OP\_T} on the weights and \code{CUBLAS\_OP\_N} on the input. Listing~\ref{lst:p1-fc-forward} provides the full code snippet of the SGEMM call, and Table~\ref{tab:p1-sgemm-args} decodes each argument~\cite{nvidia_cublas_docs}.
-\
+For each of the three fully connected layers, three processes are performed: a cuBLAS SGEMM for matrix multiplication, a bias addition, and an optional ReLU activation. For the cuBLAS SGEMM routine, a very crucial detail needs attention. The order in which cuBLAS stores matrices is column-major, while the network’s data is row-major. As mentioned in Section~\ref{sec:cublas-gemm-map}, the solution is to pass the matrix as its transpose. The transpose flags that reconcile this are \code{CUBLAS\_OP\_T} on the weights and \code{CUBLAS\_OP\_N} on the input. Listing~\ref{lst:p1-fc-forward} provides the full code snippet of the SGEMM call, and Table~\ref{tab:p1-sgemm-args} decodes each argument~\cite{nvidia_cublas_docs}.
+
 \begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={The SGEMM call of \code{forward\_fc\_layer}: $Y = X W^\top$ in cuBLAS's column-major view.}, label={lst:p1-fc-forward}]
 	CHECK_CUBLAS(cublasSgemm(
 	cublas,
@@ -630,6 +630,18 @@ For each of the three fully connected layers, 3 processes are performed: a cuBLA
 %  GEMM — unlike the conv block, where cuDNN's AddTensor did it. (2) ReLU is conditional:
 %  applied to FC1 and FC2 but NOT FC3, whose raw outputs are the logits the loss stage
 %  needs. One flag, apply_relu, selects this per layer. Reference Table~\ref{tab:p1-fc-shapes}.]
+The cuBLAS library does not provide a bias addition routine, so the per-neuron bias addition happens with a custom CUDA kernel, shown in Listing~\ref{lst:p1-addbias}, after the \code{SGEMM} call. The bias addition kernel follows the standard one-thread-per-output-element practice, and each thread is indexed by the expression \code{blockIdx.x * blockDim.x + threadIdx.x}.The \code{total} variable stores the total number of threads needed, and the bounds check prevents surplus threads from writing out of range. The expression \code{idx \% out\_features} maps each output element to its neuron, so the same bias vector is reused for every image in the batch. Moreover, ReLU activation is applied only to the outputs of the first two fully connected layers, not to the output of the last one, since its raw outputs are the logits that the loss stage requires unmodified. This is where the \code{apply\_relu} flag of the struct controls which fully connected layers pass their outputs through ReLU. Table~\ref{tab:p1-fc-shapes} holds the three layers' input and output sizes and their \code{apply\_relu} state. 
+
+\begin{lstlisting}[style=cuda, caption={The custom \code{add\_bias\_kernel}: one thread per output element adds its neuron's bias.}, label={lst:p1-addbias}]
+	__global__ void add_bias_kernel(float* output, const float* bias, int batch_size, int out_features){
+		int idx = blockIdx.x * blockDim.x + threadIdx.x;
+		int total = out_features * batch_size;
+		if(idx < total){
+			int neuron = idx % out_features;
+			output[idx] += bias[neuron];
+		}
+	}
+\end{lstlisting}
 
 \begin{table}[!ht]
 	\centering
@@ -645,3 +657,82 @@ For each of the three fully connected layers, 3 processes are performed: a cuBLA
 	\caption{The three fully-connected layers of the classifier head.}
 	\label{tab:p1-fc-shapes}
 \end{table}
+
+\subsection{Softmax and Cross-Entropy Loss}
+\label{sec:p1-loss}
+
+% [WRITE: 1 paragraph — the hand-off + what the loss stage does. FC3 produces 10 raw
+%  logits per image. The loss stage turns them into a single scalar measuring how wrong the
+%  predictions are — the value backprop minimises. It runs in three stages: log-softmax,
+%  NLL gather, mean reduction. Unlike the other blocks, this one has no learnable
+%  parameters (recall the missing update_* from §5.1).]
+As mentioned above, the final layer of the fully-connected block produces the ten logits for each image. The goal of the loss stage is to turn these logits into a single scalar that measures how far each prediction is from the true label. Backpropagation will later try to minimize this scalar. The method used is cross-entropy loss, the standard choice for classification, which compares each predicted probability against the true label~\cite{goodfellow2016deep}. The loss block does not include an \code{update} function because it has no learnable parameters, as noted in Section~\ref{sec:p1-arch}. Listing~\ref{lst:p1-losslayer-struct} of the \code{lossLayer} struct shows that it holds no bias or weight gradient buffers, only intermediate buffers and the \code{d\_grad\_logits} buffer that carries the gradient back into the network. The final loss is computed in three steps: log-softmax, negative-log-likelihood gather, and a mean reduction.
+
+\begin{lstlisting}[style=cuda, caption={The \code{lossLayer} struct. It has no weights or bias, since the loss stage has no learnable parameters.}, label={lst:p1-losslayer-struct}]
+	struct lossLayer{
+		// Descriptors
+		cudnnTensorDescriptor_t logits_desc;
+		
+		// Dimensions
+		int batch_size;
+		int num_classes;
+		
+		// GPU buffers
+		float* d_logprobs;
+		float* d_losses_per_sample;
+		float* d_final_loss;
+		float* d_grad_logits;   // dL/dLogits [batch, classes]
+	};
+\end{lstlisting}
+
+% [WRITE: 1 paragraph — stage 1: log-softmax + the stability decision. Softmax turns
+%  logits into probabilities; the loss needs their log. Computing softmax then log
+%  separately can overflow/underflow (exp of a large logit). cuDNN's CUDNN_SOFTMAX_LOG
+%  computes log(softmax) directly and stably, so that decision avoids the numerical
+%  problem. MODE_INSTANCE = one softmax per image, across the 10 classes. Reference
+%  Listing~\ref{lst:p1-softmax}. Cite \cite{nvidia_cudnn_docs}.]
+The first step converts the logits to log-probabilities, as the cross-entropy loss requires. Computing the softmax and then taking its logarithm in two separate steps is numerically unstable, because the exponential of a large logit can easily overflow. The cuDNN library provides this functionality in its \code{cudnnSoftmaxForward} routine by using the \code{CUDNN\_SOFTMAX\_LOG} parameter, shown in Listing~\ref{lst:p1-softmax}. This computes the log-probabilities directly and stably~\cite{nvidia_cudnn_docs}. The parameter \code{CUDNN\_SOFTMAX\_MODE\_INSTANCE} applies one softmax to each of the ten values per image.
+
+\begin{lstlisting}[style=cuda, caption={Stage 1 of the loss: numerically stable log-softmax via cuDNN.}, label={lst:p1-softmax}]
+	CHECK_CUDNN(cudnnSoftmaxForward(
+	cudnn,
+	CUDNN_SOFTMAX_LOG,             // compute log(softmax) directly
+	CUDNN_SOFTMAX_MODE_INSTANCE,   // one softmax per image, across classes
+	&alpha,
+	layer.logits_desc, d_logits,
+	&beta,
+	layer.logits_desc, layer.d_logprobs
+	));
+\end{lstlisting}
+
+% [WRITE: 1 paragraph — stages 2 and 3: NLL gather + mean reduction, both custom kernels.
+%  cuDNN gives log-probabilities but not the loss, so two small kernels finish it.
+%  (2) NLL gather: cross-entropy for a one-hot label is just -log p[true class]; a kernel
+%  with one thread per image reads each image's true-class log-prob and negates it.
+%  (3) Mean reduction: averages the 64 per-image losses into one scalar, using the same
+%  shared-memory tree-reduction pattern shown in Chapter~3 (§ref to the reduction listing).
+%  The result is the single loss value the backward pass starts from.]
+The cuDNN \code{cudnnSoftmaxForward} routine produces log-probabilities, not the actual loss. To calculate the final loss that the network will later aim to minimize, two custom CUDA kernels are used. The first kernel assigns one thread per image, reads that image’s true-class log-probability, and negates it, producing one loss value per image. The second kernel averages these 64 per-image loss values into a single scalar using the shared-memory tree-reduction technique presented in Section~\ref{sec:cuda-shared-mem}. Listing~\ref{lst:p1-loss-kernels} below shows the two kernel launches, following \code{cudnnSoftmaxForward} in the code. The reduction uses shared memory and must run as a single thread block, which fits comfortably within the 1024-thread limit because the batch size is 64. The resulting scalar is the network’s loss value for the batch and the value from which the backward pass begins.
+
+\begin{lstlisting}[style=cuda, caption={Stages 2 and 3: launching the NLL gather and the single-block mean reduction.}, label={lst:p1-loss-kernels}]
+	// Stage 2: NLL gather (custom kernel)
+	// For each image, look up its label and grab -log_p[label]. One thread per sample.
+	int threads = 256;
+	int blocks = (layer.batch_size + threads -1 ) / threads;
+	
+	nll_kernel<<<blocks, threads>>>(layer.d_logprobs, d_labels, layer.d_losses_per_sample,
+	layer.batch_size, layer.num_classes);
+	CHECK_CUDA(cudaGetLastError());
+	
+	
+	// Stage 3: mean reduction (custom kernel)
+	// Single-block tree reduction in shared memory, divides by N at the end.
+	// Constraint: batch_size <= 1024 (CUDA hardware limit on threads per block).
+	int reduce_threads = layer.batch_size;
+	int reduce_blocks = 1;
+	size_t shared_bytes = reduce_threads * sizeof(float);
+	
+	mean_reduce_kernel<<<reduce_blocks, reduce_threads, shared_bytes>>>(layer.d_losses_per_sample,
+	layer.d_final_loss, layer.batch_size);
+	CHECK_CUDA(cudaGetLastError());
+\end{lstlisting}
