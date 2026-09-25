@@ -461,7 +461,7 @@ The cuDNN library can automatically select the best convolution algorithm by tim
 %  result = alpha*op + beta*existing (alpha/beta from Ch.3, refer back). alpha=1 throughout;
 %  beta=0 overwrites, EXCEPT the bias add, which uses beta=1 to accumulate onto the conv
 %  result in place. That single exception is why the convention is worth stating.]
-Within the \code{forward\_layer} function, the four operations run in sequence, with each operation writing to a buffer that is passed as input to the next. Each of the four cuDNN operations takes two initialized scalar factors, $\alpha$ and $\beta$, and computes the result $\alpha \times \mathrm{operation} + \beta \times \mathrm{existing}$ as introduced in Chapter~3. The scalar $\alpha$ is 1 for every operation, and $\beta$ is 0 for every operation except one. The scalar $\beta$ is 1 to accumulate the result into its output buffer and 0 to overwrite it. Hence, $\beta$ is 1 only for the bias addition operation, where the bias must be added onto the already computed convolution result in the buffer.
+Within the \code{forward\_layer} function, the four operations run in sequence, with each operation writing to a buffer that is passed as input to the next. Each of the four cuDNN operations takes two initialised scalar factors, $\alpha$ and $\beta$, and computes the result $\alpha \times \mathrm{operation} + \beta \times \mathrm{existing}$ as introduced in Chapter~3. The scalar $\alpha$ is 1 for every operation, and $\beta$ is 0 for every operation except one. The scalar $\beta$ is 1 to accumulate the result into its output buffer and 0 to overwrite it. Hence, $\beta$ is 1 only for the bias addition operation, where the bias must be added onto the already computed convolution result in the buffer.
 
 \begin{lstlisting}[style=cuda, caption={The four chained cuDNN calls of \code{forward\_layer}. The bias add accumulates ($\beta=1$); the others overwrite ($\beta=0$).}, label={lst:p1-conv-forward}]
 	void forward_layer(cudnnHandle_t cudnn, convLayer& layer, float* d_input, void* d_workspace){
@@ -824,7 +824,7 @@ The custom CUDA kernel responsible for computing the loss gradients is illustrat
 %  ReLU backward, is conditional: FC1 and FC2 used ReLU, FC3 did not.
 %  Point to the training theory in Section~\ref{sec:cnn-training} rather
 %  than re-deriving it.]
-Each fully-connected layer contains three steps: the \code{SGEMM} routine, bias addition, and a ReLU activation, except the last layer, which has no activation. The backward pass runs these three steps in reverse order and produces the two parcels (parameter gradients and input gradient) as mentioned in Section~\ref{sec:p1-grad-contract}. As stated before, the \code{apply\_relu} field in the struct controls which layers receive an activation.
+Each fully-connected layer performs an \code{SGEMM} matrix multiplication, a bias addition, and finally a ReLU activation. The backward pass follows the same three operations each fully-connected layer performs in the forward pass, but in reverse order. At each step, the chain rule of Section~\ref{sec:cnn-training} multiplies the incoming gradient by that operation’s local derivative. Each layer receives \code{d\_grad\_output}, the gradient of the loss with respect to its output. For FC3, this is the loss gradient; for FC2 and FC1, it is the input gradient written by the layer after them. Each layer also needs its own forward input to form the weight gradient. Finally, it produces two parcels: the parameter gradients and the input gradient, as described in Section~\ref{sec:p1-grad-contract}. As in the forward pass, the \code{apply\_relu} flag controls which fully-connected layers apply ReLU activation, so FC3's backward pass starts directly at the bias addition step. The Listing~\ref{lst:p1-fc-relu-back} below shows the ReLU backward step.
 
 \begin{lstlisting}[style=cuda, caption={ReLU backward in \code{backward\_fc\_layer}, applied only to the layers that used ReLU.}, label={lst:p1-fc-relu-back}]
 	float* dY = d_grad_output; //FC3 with no ReLU
@@ -842,7 +842,7 @@ Each fully-connected layer contains three steps: the \code{SGEMM} routine, bias 
 	}
 \end{lstlisting}
 
-
+In the backward pass, ReLU activation acts as a mask. The derivative of ReLU is one where the input was positive and zero elsewhere. In the \code{cudnnActivationBackward} routine, this mask is applied with $\alpha = 1$ and $\beta = 0$ so that the result overwrites its destination. Moreover, in the routine, the same \code{d\_output}  buffer is passed for both the forward output $y$ and the forward input $x$ (since the pre-activation values no longer exist because of the forward ReLU run in place), without altering the result because a ReLU output is positive in the same positions where its input was. The resulting masked gradient is written to the layer's own \code{d\_grad\_preact} buffer, rather than back into \code{d\_grad\_output} since that buffer belongs to another layer. Finally, the \code{dY} pointer that was initialised before the routine gets redirected to \code{d\_grad\_preact}. Table~\ref{tab:p1-fc-relu-back} lists all the tensor bindings for the routine.
 
 \begin{table}[!ht]
 	\centering
@@ -859,7 +859,11 @@ Each fully-connected layer contains three steps: the \code{SGEMM} routine, bias 
 	\caption{Tensor bindings of \code{cudnnActivationBackward} for the ReLU backward step. All four share \code{output\_desc}, since the activation is elementwise and shape-preserving.}
 	\label{tab:p1-fc-relu-back}
 \end{table}
+\FloatBarrier
 
+In the forward pass, the same bias vector is added to every row of the output matrix, with each column element representing a neuron’s output. This means that every bias value is used once per image in the batch. By the chain rule, a value used $N$ times collects $N$ gradients. The bias gradient is the sum of \code{dY} over the batch, meaning that for each column representing a neuron, it is the sum of that column's \code{dY} values. Dividing by $N$ again is not needed, since this was performed in the loss block with the expression: \code{(p-y) / N}. The \code{bias\_backward\_kernel} shown in Listing~\ref{lst:p1-bias-back} below launches one thread per output neuron. Each thread loops over the batch and accumulates the column sum in a register. A stride of \code{out\_features} is used for indexing because \code{dY} values are stored in row-major order in memory as $[N, O]$, where $N$ is the batch size and $O$ is the number of output neurons.
+
+\needspace{12\baselineskip}
 \begin{lstlisting}[style=cuda, caption={The \code{bias\_backward\_kernel}: the bias gradient is the incoming gradient summed over the batch.}, label={lst:p1-bias-back}]
 	__global__ void bias_backward_kernel(const float* d_grad_output, float* d_grad_bias,
 	int batch_size, int out_features){
@@ -873,6 +877,8 @@ Each fully-connected layer contains three steps: the \code{SGEMM} routine, bias 
 		}
 	}
 \end{lstlisting}
+
+The weight and input gradients are computed using two separate \code{SGEMM} calls. The weight gradient is computed as $dW = dY^\top \times X$, and the input gradient as $dX = dY \times W$. Each gradient has the shape of the tensor it grades, and they differ in the dimension they sum over. $dW$ sums over the batch, collecting one gradient value per image without dividing by $N$ for the same reason as in the bias gradient. $dX$ sums over the output neurons because each input value feeds into every one of them. For both routines, the column-major convention needs the same attention as the forward pass in Section~\ref{sec:cublas-gemm-map}. This means both routines compute $dW^\top$ and $dX^\top$, which appear in memory as $dW$ and $dX$ in row-major order. The \code{CUBLAS\_OP\_T} transpose flag is needed only for $dY$ in the weight gradient, for the same reason that \code{CUBLAS\_OP\_T} was required for $W$ in the forward pass. The scalar $\beta$ is zero, so both results get overwritten because the gradients are recomputed for every batch. Listing~\ref{lst:p1-fc-back-gemm} shows the code for both \code{SGEMM} calls, and Table~\ref{tab:p1-fc-back-gemm} lists the arguments.
 
 \begin{lstlisting}[style=cuda, caption={The two backward GEMMs: the weight gradient $dW = dY^\top X$ and the input gradient $dX = dY\,W$.}, label={lst:p1-fc-back-gemm}]
 	// dW = dY^T * X
@@ -927,12 +933,156 @@ Each fully-connected layer contains three steps: the \code{SGEMM} routine, bias 
 	\caption{Arguments of the two backward \code{cublasSgemm} calls. Because the result is written column-major, each leading dimension is the row count of that operand as cuBLAS reads it.}
 	\label{tab:p1-fc-back-gemm}
 \end{table}
+\FloatBarrier
 
 
+% ------------------------------------------------------------
 \subsection{Convolutional Backward}
 \label{sec:p1-bwd-conv}
-% [WRITE: four cuDNN backward primitives in reverse of the forward block: pooling backward
-%  (routes gradient to each 2x2 winner), ReLU backward (mask), bias backward
-%  (sum over N,H,W), filter gradient (dW), data gradient (dX — the parcel passed back).
-%  These mirror the forward block's four ops. Listing: backward_conv_layer (or the key
-%  two: BackwardFilter + BackwardData). Note the separate bwd_filter_algo / bwd_data_algo.]
+
+% [WRITE: opener — mirrors the forward block in reverse: pooling, ReLU,
+%  then three consumers of one gradient (bias, filter, data). Receives
+%  dL/d(pool output); for conv3 that is FC1's input gradient, read as
+%  [64,64,4,4] with no copy. Borrows its forward input. Produces db, dW,
+%  and dX for the block before. Reference Figure~\ref{fig:p1-conv-bwd}.]
+
+\begin{figure}[ht]
+	\centering
+	\begin{tikzpicture}[
+		box/.style={draw, rounded corners, minimum width=2.0cm, minimum height=0.8cm, align=center, font=\footnotesize},
+		sbox/.style={draw, rounded corners, minimum width=2.0cm, minimum height=0.6cm, align=center, font=\footnotesize},
+		fwd/.style={->, thick, blue!70!black},
+		bwd/.style={->, thick, red!70!black}]
+		% forward row
+		\node[box] (conv) at (0,0)   {Conv $3\times3$};
+		\node[box] (bias) at (2.6,0) {$+$ bias};
+		\node[box] (relu) at (5.2,0) {ReLU};
+		\node[box] (pool) at (7.8,0) {MaxPool $2\times2$};
+		\draw[fwd] (conv) -- (bias);
+		\draw[fwd] (bias) -- (relu);
+		\draw[fwd] (relu) -- (pool);
+		\node[font=\scriptsize, blue!70!black] at (-2.1,0) {forward};
+		% backward row
+		\node[box] (bpool) at (7.8,-2.2) {Pooling\\Backward};
+		\node[box] (brelu) at (5.2,-2.2) {Activation\\Backward};
+		\node[sbox] (bb) at (1.3,-1.4) {BackwardBias};
+		\node[sbox] (bf) at (1.3,-2.2) {BackwardFilter};
+		\node[sbox] (bd) at (1.3,-3.0) {BackwardData};
+		\draw[bwd] (9.9,-2.2) -- node[above, font=\scriptsize] {$dL/d$(pool out)} (bpool.east);
+		\draw[bwd] (bpool) -- (brelu);
+		\draw[bwd] (brelu.west) -- (bb.east);
+		\draw[bwd] (brelu.west) -- (bf.east);
+		\draw[bwd] (brelu.west) -- (bd.east);
+		\draw[bwd] (bb.west) -- ++(-0.6,0) node[left, font=\scriptsize] {$db$};
+		\draw[bwd] (bf.west) -- ++(-0.6,0) node[left, font=\scriptsize] {$dW$};
+		\draw[bwd] (bd.west) -- ++(-0.6,0) node[left, font=\scriptsize] {$dX$};
+		\node[font=\scriptsize, red!70!black] at (-2.1,-2.2) {backward};
+	\end{tikzpicture}
+	\caption{The convolutional block backward. Pooling and ReLU are reversed in turn; the resulting gradient at the convolution output is then consumed by three cuDNN routines producing the bias, filter and input gradients.}
+	\label{fig:p1-conv-bwd}
+\end{figure}
+
+\needspace{16\baselineskip}
+\begin{lstlisting}[style=cuda, caption={Pooling and ReLU backward in \code{backward\_conv\_layer}.}, label={lst:p1-conv-pool-relu-back}]
+	CHECK_CUDNN(cudnnPoolingBackward(
+	cudnn,
+	layer.pool_desc,
+	&alpha,
+	layer.pool_out_desc, layer.d_pool_out, //y = pooling forward OUTPUT
+	layer.pool_out_desc, d_grad_pool_out,   //dy incoming gradients (at pool output)
+	layer.output_desc, layer.d_conv_out,    //x = pooling forward input(post ReLU)
+	&beta_overwrite,
+	layer.output_desc, layer.d_grad_conv_out //dx = expanded gradient
+	));
+	
+	CHECK_CUDNN(cudnnActivationBackward(
+	cudnn,
+	layer.relu_desc,
+	&alpha,
+	layer.output_desc, layer.d_conv_out,    // y post activation
+	layer.output_desc, layer.d_grad_conv_out,   //dy = gradient from pooling backward
+	layer.output_desc, layer.d_conv_out,    //x = pre activation
+	&beta_overwrite,
+	layer.output_desc, layer.d_grad_conv_out    //dx = masked, written back in place
+	));
+\end{lstlisting}
+
+% [WRITE: pooling backward routes each gradient to its 2x2 window's max,
+%  zero elsewhere; needs forward y and x to find it; expands to conv-output
+%  shape. ReLU: same mask and same d_conv_out reuse as FC, but in place in
+%  the layer's own d_grad_conv_out (contrast FC's d_grad_preact).]
+
+\begin{lstlisting}[style=cuda, caption={The three consumers of the convolution-output gradient: bias, filter and data backward.}, label={lst:p1-conv-param-back}]
+	CHECK_CUDNN(cudnnConvolutionBackwardBias(
+	cudnn,
+	&alpha,
+	layer.output_desc, layer.d_grad_conv_out, //dy
+	&beta_overwrite,
+	layer.bias_desc, layer.d_grad_bias //db
+	));
+	
+	CHECK_CUDNN(cudnnConvolutionBackwardFilter(
+	cudnn,
+	&alpha,
+	layer.input_desc, d_input,  //x
+	layer.output_desc, layer.d_grad_conv_out, //dy
+	layer.conv_desc,
+	layer.bwd_filter_algo,
+	d_workspace, layer.bwd_filter_workspace_bytes,
+	&beta_overwrite,
+	layer.filter_desc, layer.d_grad_filter //dw
+	));
+	
+	CHECK_CUDNN(cudnnConvolutionBackwardData(
+	cudnn,
+	&alpha,
+	layer.filter_desc, layer.d_filter,  //w
+	layer.output_desc, layer.d_grad_conv_out, //dy
+	layer.conv_desc,
+	layer.bwd_data_algo,
+	d_workspace, layer.bwd_data_workspace_bytes,
+	&beta_overwrite,
+	layer.input_desc, layer.d_grad_input //dx
+	));
+\end{lstlisting}
+
+% [WRITE: the three consumers. Bias sums over N,H,W. Filter needs (x, dy);
+%  data needs (w, dy) and is the parcel passed back. Filter/data algorithms
+%  come from Find* at creation, not pinned (only forward is, see
+%  Section~\ref{sec:p1-pinned}); all share one workspace sized to the max.
+%  Reference Table~\ref{tab:p1-conv-bwd-calls}.]
+
+\begin{table}[!ht]
+	\centering
+	\small
+	\begin{tabular}{llll}
+		\hline
+		\textbf{Routine} & \textbf{Reads} & \textbf{Writes} & \textbf{Algorithm} \\
+		\hline
+		\code{PoolingBackward}          & $y$, $dy$, $x$ & \code{d\_grad\_conv\_out} & --- \\
+		\code{ActivationBackward}       & $y{=}x$, $dy$  & \code{d\_grad\_conv\_out} (in place) & --- \\
+		\code{ConvolutionBackwardBias}   & $dy$           & \code{d\_grad\_bias}      & --- \\
+		\code{ConvolutionBackwardFilter} & $x$, $dy$      & \code{d\_grad\_filter}    & \code{bwd\_filter\_algo} \\
+		\code{ConvolutionBackwardData}   & $w$, $dy$      & \code{d\_grad\_input}     & \code{bwd\_data\_algo} \\
+		\hline
+	\end{tabular}
+	\caption{The five cuDNN calls of the convolutional backward, in execution order (all with $\alpha = 1$, $\beta = 0$). The two algorithms are chosen by \code{Find*} when the layer is created.}
+	\label{tab:p1-conv-bwd-calls}
+\end{table}
+\FloatBarrier
+
+% [WRITE: closing — main.cu chains the backward calls back to front; each
+%  layer gets its forward input and the gradient from the layer after it.
+%  After conv1, every parameter holds its gradient, ready for the SGD
+%  update of the next section. Reference Listing~\ref{lst:p1-bwd-chain}.]
+
+\needspace{9\baselineskip}
+\begin{lstlisting}[style=cuda, caption={The backward chain in the training loop of \code{main.cu}.}, label={lst:p1-bwd-chain}]
+	backward_loss_layer(loss, batch_labels);
+	backward_fc_layer(cudnn, cublas, fc3, fc2.d_output,      loss.d_grad_logits);
+	backward_fc_layer(cudnn, cublas, fc2, fc1.d_output,      fc3.d_grad_input);
+	backward_fc_layer(cudnn, cublas, fc1, layer3.d_pool_out, fc2.d_grad_input);
+	backward_conv_layer(cudnn, layer3, layer2.d_pool_out, fc1.d_grad_input,    d_workspace);
+	backward_conv_layer(cudnn, layer2, layer1.d_pool_out, layer3.d_grad_input, d_workspace);
+	backward_conv_layer(cudnn, layer1, batch_images,      layer2.d_grad_input, d_workspace);
+\end{lstlisting}
