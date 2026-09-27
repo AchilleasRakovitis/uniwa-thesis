@@ -1099,6 +1099,7 @@ Similar to the forward pass, the backward pass function calls happen in \code{ma
 % [WRITE: 1-2 sentences — the backward pass produces gradients; two pieces
 %  remain for the network to learn: starting weights that allow learning,
 %  and the update that applies the gradients.]
+After the backward pass, every parameter has a gradient value. For the network to learn, the weights must be initialized with random values, and the update step must apply the gradients to those weights.
 
 % ------------------------------------------------------------
 \subsection{He Initialisation}
@@ -1112,9 +1113,10 @@ Similar to the forward pass, the backward pass function calls happen in \code{ma
 %  by layer. Variance scaled to fan-in \cite{glorot2010understanding}; He's
 %  factor of 2 compensates for ReLU zeroing half the outputs
 %  \cite{he2015delving}. Reference Equation~\ref{eq:p1-he}.]
+In the early stages of the network’s implementation, the constant value of $0.01$ was used for every weight. This was done initially to help with debugging the forward pass and the untrained loss. A network needs random values to learn at first because identical weights produce identical outputs and, therefore, identical gradients, so the neurons remain identical after every update and can never learn different features. The scale of randomness is critical to the network's learning behavior. Weights that are too large cause activations to grow from layer to layer. On the other hand, if they are too small, the signal shrinks towards zero. Glorot and Bengio showed that choosing the weight variance based on the number of inputs keeps the signal roughly constant across layers~\cite{glorot2010understanding}. He et al.\ adapted this rule to ReLU networks since ReLU sets about half of layer's outputs to zero, they double the variance to compensate~\cite{he2015delving}. This thesis uses He initialization, as shown in Equation~\ref{eq:p1-he}.
 
 \begin{equation}
-	w \sim \mathcal{N}\!\left(0,\ \frac{2}{n_{\mathrm{in}}}\right)
+	w \sim \mathcal{N}\!\left(0,\ \sigma^2\right), \qquad \sigma^2 = \frac{2}{n_{\mathrm{in}}}
 	\label{eq:p1-he}
 \end{equation}
 
@@ -1123,6 +1125,7 @@ Similar to the forward pass, the backward pass function calls happen in \code{ma
 %  hence the square root; fan-in = in_features for FC, C*R*S for conv;
 %  biases start at zero; copied to the device once with cudaMemcpy.
 %  Reference Listing~\ref{lst:p1-he-init} and Table~\ref{tab:p1-he-init}.]
+The weights are initialized once on the host when each layer is created. The \code{he\_init} function draws weights from a Mersenne Twister generator~\cite{matsumoto1998mersenne} with a fixed seed per layer, so every run starts with the same weights. The function takes the seed as an argument, so each layer passes its own constant seed and it produces identical weights on every run. The \code{fan\_in} variable is the number of inputs summed into one output. The \code{std::normal\_distribution} takes a standard deviation (\code{stddev}) rather than a variance, which is why the code computes $\sqrt{2/n_{\mathrm{in}}}$ instead of $2/n_{\mathrm{in}}$. The generator produces raw numbers and needs a distribution to shape them into a bell curve centered on zero with the requested spread. For the fully-connected layers, the \code{fan\_in} variable is the \code{in\_features}. For convolutional layers, it is the product of input channels, kernel height, and kernel width. Layers with a larger \code{fan\_in} receive smaller initial weights, keeping their sum similar to that of the other layers. Biases start at zero, since the weights break symmetry and no similar initialization is needed. To copy the newly initialised weight values into the device memory, the same pair of \code{cudaMalloc/cudaMemcpy} functions is used, similar to the datasets. Listing~\ref{lst:p1-he-init} illustrates the helper \code{he\_init} function and Table~\ref{tab:p1-he-init} holds the \code{fan\_in}, standard deviation and seed of each layer.
 
 \needspace{11\baselineskip}
 \begin{lstlisting}[style=cuda, caption={The \code{he\_init} helper: Gaussian weights with standard deviation $\sqrt{2/n_{\mathrm{in}}}$ and a fixed seed.}, label={lst:p1-he-init}]
@@ -1166,6 +1169,7 @@ Similar to the forward pass, the backward pass function calls happen in \code{ma
 %  batch (the 1/N from the loss gradient). One thread per parameter;
 %  shape-agnostic because a gradient has the shape of its tensor; the minus
 %  sign is the descent. Reference Listing~\ref{lst:p1-sgd}.]
+The \code{sgd\_update\_kernel} applies the gradient-descent rule of Equation~\ref{eq:sgd} to every parameter. The network uses plain mini-batch SGD with a learning rate of $0.01$, with no momentum and no learning-rate schedule~\cite{ruder2016overview}. Similar to the fully-connected and convolutional blocks, averaging by $1/N$ is not needed because it has already been applied in the loss gradient. The \code{sgd\_update\_kernel} maps one thread to each parameter and avoids needing the initial tensor shape because the gradient always has the same shape. Every parameter buffer like the filters and the weights is stored flat in memory and has the same length as its gradient buffer. The main rule is subtraction for descent: the gradient points in the direction that increases the loss, so subtracting it moves the parameter in the opposite direction.	
 
 \needspace{8\baselineskip}
 \begin{lstlisting}[style=cuda, caption={The \code{sgd\_update\_kernel}: one thread updates one parameter.}, label={lst:p1-sgd}]
@@ -1183,6 +1187,7 @@ Similar to the forward pass, the backward pass function calls happen in \code{ma
 %  update calls run only after the whole backward pass, so every backward
 %  step used the same weights as the forward pass.
 %  Reference Listing~\ref{lst:p1-update-fc}.]
+Each layer module with parameters has an \code{update\_*} function which launches the kernel above twice, once over the weights and once over the bias. The convolutional version has the same structure, with the filter replacing the weight matrix. The six update calls are made through the \code{main.cu} file and run after the entire backward pass has finished. This order matters because the backward pass reads the weights when it computes the input gradients, so an early update call for any layer would mix old and new weights within one batch. Listing~\ref{lst:p1-update-fc} shows the update function of the fully-connected module, and Listing~\ref{lst:p1-update-chain} shows the six update calls.
 
 \needspace{16\baselineskip}
 \begin{lstlisting}[style=cuda, caption={\code{update\_fc\_layer}: the kernel is launched once for the weights and once for the bias. The convolutional wrapper is identical in structure.}, label={lst:p1-update-fc}]
@@ -1204,3 +1209,113 @@ Similar to the forward pass, the backward pass function calls happen in \code{ma
 		CHECK_CUDA(cudaGetLastError());
 	}
 \end{lstlisting}
+
+\needspace{9\baselineskip}
+\begin{lstlisting}[style=cuda, caption={The six parameter updates in the training loop of \code{main.cu}, issued after the complete backward pass.}, label={lst:p1-update-chain}]
+	// --- update ---
+	update_conv_layer(layer1, lr);
+	update_conv_layer(layer2, lr);
+	update_conv_layer(layer3, lr);
+	update_fc_layer(fc1, lr);
+	update_fc_layer(fc2, lr);
+	update_fc_layer(fc3, lr);
+\end{lstlisting}
+
+% ============================================================
+\section{Verification}
+\label{sec:p1-verify}
+
+% [WRITE: intro — a network can run without errors and still compute the
+%  wrong thing; three independent checks, each isolating a different part:
+%  the forward/loss path, the backward pass, and the full training
+%  machinery. Summarised in Table~\ref{tab:p1-verify}.]
+
+% ------------------------------------------------------------
+\subsection{Untrained-Loss Check}
+\label{sec:p1-verify-loss}
+
+% [WRITE: with every weight set to the same constant, all ten logits of an
+%  image are equal, so the softmax assigns 0.1 to every class and the loss
+%  must be -ln(0.1). The measured 2.30259 matches to five decimals, which
+%  validates the forward pass, log-softmax, NLL gather and mean reduction
+%  together. With He initialisation the first batch starts slightly higher,
+%  at 2.43104, as expected for random weights. Reference Equation~\ref{eq:p1-untrained}.]
+
+\begin{equation}
+	L_{\text{untrained}} = -\ln\!\left(\tfrac{1}{10}\right) = \ln 10 \approx 2.30259
+	\label{eq:p1-untrained}
+\end{equation}
+
+% ------------------------------------------------------------
+\subsection{Gradient Check}
+\label{sec:p1-gradcheck}
+
+% [WRITE: the backward pass is checked against the definition of a
+%  derivative: nudge one weight by eps, re-run only the forward pass, and
+%  measure how much the loss moved (Equation~\ref{eq:p1-fd}). This
+%  numerical estimate uses none of the backward code, so it is an
+%  independent reference \cite{baydin2015automatic, goodfellow2016deep}.
+%  A conv1 weight is chosen because its gradient passes through every
+%  backward stage. The weight is restored afterwards.
+%  Reference Listing~\ref{lst:p1-gradcheck}.]
+
+\begin{equation}
+	\frac{\partial L}{\partial w} \approx \frac{L(w + \varepsilon) - L(w)}{\varepsilon}
+	\label{eq:p1-fd}
+\end{equation}
+
+\needspace{18\baselineskip}
+\begin{lstlisting}[style=cuda, caption={The core of \code{gradient\_check}: perturb one conv1 weight, re-run the forward pass, and form the finite-difference estimate.}, label={lst:p1-gradcheck}]
+	float w_pert = w_orig + eps;
+	CHECK_CUDA(cudaMemcpy(layer1.d_filter + weight_idx, &w_pert, sizeof(float),
+	cudaMemcpyHostToDevice));
+	
+	forward_layer(cudnn, layer1, d_input, d_workspace);
+	forward_layer(cudnn, layer2, layer1.d_pool_out, d_workspace);
+	forward_layer(cudnn, layer3, layer2.d_pool_out, d_workspace);
+	forward_fc_layer(cudnn, cublas, fc1, layer3.d_pool_out);
+	forward_fc_layer(cudnn, cublas, fc2, fc1.d_output);
+	forward_fc_layer(cudnn, cublas, fc3, fc2.d_output);
+	forward_loss_layer(cudnn, loss, fc3.d_output, d_labels);
+	
+	// ... loss_new is copied back and the weight is restored
+	
+	const float empirical = (loss_new - loss_old) / eps;
+\end{lstlisting}
+
+% [WRITE: result — analytic vs empirical, ratio 1.043 at eps = 1e-3 [CONFIRM].
+%  The remaining 4% is float32 resolution: the loss change is only ~3 ulps
+%  of a loss near 2.43, so the empirical value is quantised (it equals
+%  exactly 3 x 2^-22 / eps). A larger eps did not help, because the
+%  nonlinearities then distort the estimate. Sign and magnitude agree,
+%  so the backward chain is correct.]
+
+% ------------------------------------------------------------
+\subsection{Overfit Test}
+\label{sec:p1-overfit}
+
+% [WRITE: final check — the whole loop (forward, loss, backward, update)
+%  run 1000 times on one fixed batch of 64 images. With nothing else to
+%  fit, a correct network memorises the batch and the loss falls toward
+%  zero: 2.43 -> 0.00506 at lr 0.01 and -> 0.000474 at lr 0.05 [CONFIRM].
+%  A failure here would point to the update or to how the pieces connect,
+%  since the gradients were already verified. Says nothing about
+%  generalisation — that is measured on the test set (Chapter 7).]
+
+\begin{table}[!ht]
+	\centering
+	\small
+	\begin{tabular}{lll}
+		\hline
+		\textbf{Check} & \textbf{What it verifies} & \textbf{Result} \\
+		\hline
+		Untrained loss      & forward pass and loss stage     & 2.30259 $= \ln 10$ \\
+		Gradient check      & backward pass (full chain)      & ratio 1.043 at $\varepsilon = 10^{-3}$ \\
+		Single SGD step     & sign and wiring of the update   & 2.43104 $\to$ 2.36865 \\
+		Overfit (1000 steps)& whole training loop             & 2.43 $\to$ 0.00506 / 0.000474 \\
+		\hline
+	\end{tabular}
+	\caption{The verification ledger of phase 1. Each check isolates a different part of the implementation.}
+	\label{tab:p1-verify}
+\end{table}
+\FloatBarrier
