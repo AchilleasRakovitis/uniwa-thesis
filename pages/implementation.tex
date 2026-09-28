@@ -1210,7 +1210,7 @@ Each layer module with parameters has an \code{update\_*} function which launche
 	}
 \end{lstlisting}
 
-\needspace{9\baselineskip}
+\enlargethispage{3\baselineskip}
 \begin{lstlisting}[style=cuda, caption={The six parameter updates in the training loop of \code{main.cu}, issued after the complete backward pass.}, label={lst:p1-update-chain}]
 	// --- update ---
 	update_conv_layer(layer1, lr);
@@ -1229,6 +1229,7 @@ Each layer module with parameters has an \code{update\_*} function which launche
 %  wrong thing; three independent checks, each isolating a different part:
 %  the forward/loss path, the backward pass, and the full training
 %  machinery. Summarised in Table~\ref{tab:p1-verify}.]
+A program can run on a GPU without a noticeable error but still compute wrong results. Non-syntactic errors, like a transposed matrix or a wrong sign in an expression, can cause silent errors. This is why phase 1 needs to be thoroughly checked to ensure a correct baseline for phase 2. This check uses three independent processes, each isolating a different part of the implementation. The first check covers the forward pass and the loss block. The second covers the backward pass, and the third checks the training loop as a whole to ensure it works together. Table~\ref{tab:p1-verify} summarises them.
 
 % ------------------------------------------------------------
 \subsection{Untrained-Loss Check}
@@ -1240,11 +1241,21 @@ Each layer module with parameters has an \code{update\_*} function which launche
 %  validates the forward pass, log-softmax, NLL gather and mean reduction
 %  together. With He initialisation the first batch starts slightly higher,
 %  at 2.43104, as expected for random weights. Reference Equation~\ref{eq:p1-untrained}.]
+In the initial stages of the network’s implementation before the He initialisation, the same constant value was assigned to every weight. As mentioned earlier, this helped with debugging and produced ten identical logits, so the assigned probability for every class was $0.1$. Whatever the true label, the loss must equal $-\ln(0.1) = \ln 10 \approx 2.30259$, as shown in Equation~\ref{eq:p1-untrained}. The implementation result matches this value exactly to five decimals, confirming that the forward pass, the log-softmax, the NLL gather, and the mean reduction kernel work as expected. Listing~\ref{lst:p1-untrained-out} shows the output of an early pre-initialisation run confirming the correctness of the results up to this point.
 
 \begin{equation}
 	L_{\text{untrained}} = -\ln\!\left(\tfrac{1}{10}\right) = \ln 10 \approx 2.30259
 	\label{eq:p1-untrained}
 \end{equation}
+
+\begin{lstlisting}[style=cuda, numbers=none, basicstyle=\ttfamily\scriptsize, xleftmargin=0pt, framexleftmargin=0pt, caption={Program output with constant initial weights: every fully-connected output is identical, so the softmax is uniform and the loss is exactly $\ln 10$.}, label={lst:p1-untrained-out}]
+FC1 output: [5.82997, 5.82997, 5.82997, 5.82997, 5.82997, 5.82997,...] (32768 total)
+FC2 output: [29.8495, 29.8495, 29.8495, 29.8495, 29.8495, 29.8495,...] (16384 total)
+FC3 output: [76.4146, 76.4146, 76.4146, 76.4146, 76.4146, 76.4146,...] (640 total)
+Log-probs (first 10): [-2.30259, -2.30259, -2.30259, -2.30259, -2.30259, -2.30259,...] (10 total)
+Per-sample losses (first 10): [2.30259, 2.30259, 2.30259, 2.30259, 2.30259, 2.30259,...] (10 total)
+Batch loss: 2.30259
+\end{lstlisting}
 
 % ------------------------------------------------------------
 \subsection{Gradient Check}
@@ -1258,18 +1269,31 @@ Each layer module with parameters has an \code{update\_*} function which launche
 %  A conv1 weight is chosen because its gradient passes through every
 %  backward stage. The weight is restored afterwards.
 %  Reference Listing~\ref{lst:p1-gradcheck}.]
+The backward pass is checked using the theoretical definition of a derivative. Equation~\ref{eq:p1-fd} shows the definition in which one weight is increased by a small amount $\varepsilon$ and, after running only the forward pass again, the change in the loss is divided by $\varepsilon$. This numerical estimate, based on theory, is computed without any backward-pass code and compared independently with the actual backward-pass results~\cite{baydin2015automatic}. This comparison is a standard way of debugging a neural network~\cite{goodfellow2016deep}. The checked weight belongs to the first convolutional layer, meaning the gradient passes through every other layer of the network on its way back. Hence, a correct result confirms all layers simultaneously. After the check, the original weight value is restored so the network remains unchanged. Listing~\ref{lst:p1-gradcheck} illustrates the check step by step. 
 
 \begin{equation}
 	\frac{\partial L}{\partial w} \approx \frac{L(w + \varepsilon) - L(w)}{\varepsilon}
 	\label{eq:p1-fd}
 \end{equation}
 
-\needspace{18\baselineskip}
-\begin{lstlisting}[style=cuda, caption={The core of \code{gradient\_check}: perturb one conv1 weight, re-run the forward pass, and form the finite-difference estimate.}, label={lst:p1-gradcheck}]
+First, the analytical gradient of the chosen weight, which the backward pass has already computed and written into \code{d\_grad\_filter}, is copied back to the host. The initial weight value is also copied to the host into the \code{w\_orig} variable for backup. The filters are stored as one flat array of floats, so adding \code{weight\_idx} to the filter’s pointer buffer points directly to the desired weight. This same offset also applies to the buffer holding the filter gradient, since both arrays share the same layout. The weight is then increased by the small value $\varepsilon$ and copied back to the device so the seven forward calls can run again and produce a new loss value. This new loss value is copied back to the host into the \code{loss\_new} variable, and the backup weight value is written back so the weight returns to its original value. Finally, the difference between the new loss and the original forward-pass loss, divided by $\varepsilon$, gives the empirical gradient. Since each \code{cudaMemcpy} call transfers only one float, the check adds almost no further cost.
+
+\begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={The core of \code{gradient\_check}: read the analytical gradient, perturb one conv1 weight, re-run the forward pass, restore the weight, and form the finite-difference estimate.}, label={lst:p1-gradcheck}]
+	// The analytical gradient that backward computed for this weight
+	float analytic;
+	CHECK_CUDA(cudaMemcpy(&analytic, layer1.d_grad_filter + weight_idx, sizeof(float),
+	cudaMemcpyDeviceToHost));
+	
+	// Save the original weight, then pertub it: w += eps
+	float w_orig;
+	CHECK_CUDA(cudaMemcpy(&w_orig, layer1.d_filter + weight_idx, sizeof(float),
+	cudaMemcpyDeviceToHost));
+	
 	float w_pert = w_orig + eps;
 	CHECK_CUDA(cudaMemcpy(layer1.d_filter + weight_idx, &w_pert, sizeof(float),
 	cudaMemcpyHostToDevice));
 	
+	// Re-run the forward pass only (*---*) exactly the same chain that produced loss_old
 	forward_layer(cudnn, layer1, d_input, d_workspace);
 	forward_layer(cudnn, layer2, layer1.d_pool_out, d_workspace);
 	forward_layer(cudnn, layer3, layer2.d_pool_out, d_workspace);
@@ -1278,8 +1302,15 @@ Each layer module with parameters has an \code{update\_*} function which launche
 	forward_fc_layer(cudnn, cublas, fc3, fc2.d_output);
 	forward_loss_layer(cudnn, loss, fc3.d_output, d_labels);
 	
-	// ... loss_new is copied back and the weight is restored
+	float loss_new;
+	CHECK_CUDA(cudaMemcpy(&loss_new, loss.d_final_loss, sizeof(float),
+	cudaMemcpyDeviceToHost));
 	
+	// Restore the weight so the check leaves no side effects
+	CHECK_CUDA(cudaMemcpy(layer1.d_filter + weight_idx, &w_orig, sizeof(float),
+	cudaMemcpyHostToDevice));
+	
+	// Compare
 	const float empirical = (loss_new - loss_old) / eps;
 \end{lstlisting}
 
@@ -1289,7 +1320,17 @@ Each layer module with parameters has an \code{update\_*} function which launche
 %  exactly 3 x 2^-22 / eps). A larger eps did not help, because the
 %  nonlinearities then distort the estimate. Sign and magnitude agree,
 %  so the backward chain is correct.]
+The selected weight to perform the check was weight 7 of the conv1 layer with $\varepsilon = 10^{-3}$. The backward pass computed a gradient value of $0.000745764$, and the finite difference measured $0.000715256$, a ratio of $1.043$. The two values agree in sign and magnitude, confirming the backward pass. The $4\%$ difference is explained by \code{float32} arithmetic because the change in the loss is tiny, and single-precision arithmetic cannot store it exactly and rounds it. That makes the empirical value come out slightly smaller. A larger value for $\varepsilon$ does not improve agreement either, since the network's nonlinearities distort the estimate and a smaller $\varepsilon$ value would make the rounding worse.  Listing~\ref{lst:p1-gradcheck-out} shows the printed output at the time of the check.
 
+
+\begin{lstlisting}[style=cuda, numbers=none, basicstyle=\ttfamily\scriptsize, xleftmargin=0pt, framexleftmargin=0pt, caption={Output of the gradient check on conv1 weight 7 with $\varepsilon = 10^{-3}$.}, label={lst:p1-gradcheck-out}]
+	=== GRADIENT CHECK (conv1 filter[7], eps=0.001) ===
+	loss_old  = 2.43104
+	loss_new  = 2.43104
+	analytic  = 0.000745764
+	empirical = 0.000715256
+	ratio     = 1.04265  (want ~1.0)
+\end{lstlisting}
 % ------------------------------------------------------------
 \subsection{Overfit Test}
 \label{sec:p1-overfit}
@@ -1301,6 +1342,28 @@ Each layer module with parameters has an \code{update\_*} function which launche
 %  A failure here would point to the update or to how the pieces connect,
 %  since the gradients were already verified. Says nothing about
 %  generalisation — that is measured on the test set (Chapter 7).]
+
+\begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={The single-batch overfit test: the complete training step repeated 1000 times on one fixed batch of 64 images.}, label={lst:p1-overfit}]
+	// ===== OVERFIT TEST: memorize a single batch =====
+	// Train repeatedly on the SAME 64 images. With nothing else to fit, the network
+	// should drive the loss toward zero by memorizing them (*---*) proving forward, loss,
+	// backward and update all work correctly and repeatedly.
+	const int   num_steps = 1000;
+	const float lr        = 0.05f;
+	
+	for (int step = 0; step < num_steps; step++) {
+		// ... forward pass and loss (seven calls)
+		// ... backward chain (Listing 4.x)
+		// ... six parameter updates (Listing 4.y)
+		
+		if (step % 10 == 0 || step == num_steps - 1) {
+			float step_loss;
+			CHECK_CUDA(cudaMemcpy(&step_loss, loss.d_final_loss, sizeof(float),
+			cudaMemcpyDeviceToHost));
+			std::cout << "  step " << step << "  loss = " << step_loss << std::endl;
+		}
+	}
+\end{lstlisting}
 
 \begin{table}[!ht]
 	\centering
