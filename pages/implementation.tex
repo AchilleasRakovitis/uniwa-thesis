@@ -1342,9 +1342,9 @@ The selected weight to perform the check was weight 7 of the conv1 layer with $\
 %  A failure here would point to the update or to how the pieces connect,
 %  since the gradients were already verified. Says nothing about
 %  generalisation — that is measured on the test set (Chapter 7).]
+The last check involves confirming that the update step and the full training loop behave correctly. The first minor test was just a single SGD step and a rerun of the forward pass. The loss fell from $2.43104$ to $2.36865$, confirming that SGD and the update step move the weights in the direction that reduces the loss. The second, larger test involved repeating the full training step $1000$ times on a fixed batch of 64 images to confirm that the loss steadily drops toward zero, since a correct network should memorize those 64 images. To better monitor the results of the descent, every ten steps, the current loss is copied back to the host and printed. Listing~\ref{lst:p1-overfit} shows the loop with its body being the same forward, backward, and update sequence already shown in Listings~\ref{lst:p1-bwd-chain} and~\ref{lst:p1-update-chain}. 
 
 \begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={The single-batch overfit test: the complete training step repeated 1000 times on one fixed batch of 64 images.}, label={lst:p1-overfit}]
-	// ===== OVERFIT TEST: memorize a single batch =====
 	// Train repeatedly on the SAME 64 images. With nothing else to fit, the network
 	// should drive the loss toward zero by memorizing them (*---*) proving forward, loss,
 	// backward and update all work correctly and repeatedly.
@@ -1353,8 +1353,8 @@ The selected weight to perform the check was weight 7 of the conv1 layer with $\
 	
 	for (int step = 0; step < num_steps; step++) {
 		// ... forward pass and loss (seven calls)
-		// ... backward chain (Listing 4.x)
-		// ... six parameter updates (Listing 4.y)
+		// ... backward chain (Listing(*\ref{lst:p1-bwd-chain}*))
+		// ... six parameter updates (Listing (*\ref{lst:p1-update-chain}*))
 		
 		if (step % 10 == 0 || step == num_steps - 1) {
 			float step_loss;
@@ -1364,6 +1364,8 @@ The selected weight to perform the check was weight 7 of the conv1 layer with $\
 		}
 	}
 \end{lstlisting}
+
+With a learning rate of $0.01$, the loss fell from $2.43$ to $0.00506$ after 1000 steps, confirming that the network had memorised the batch. Changing the learning rate to $0.05$ reached $0.000474$ with faster descent but larger fluctuations in the early steps. Having already verified the gradients, a failure in this check would have pointed to the update step or to how the modules are connected. The check ran successfully for $1000$ iterations without the loss diverging. This test confirms that the network can learn on a batch but does not confirm generalization; it does not ensure it learns anything useful about images it has never seen. This will be confirmed on the accuracy test set, whose results are introduced in Chapter 6. Table~\ref{tab:p1-verify} lists all the checks of this section.
 
 \begin{table}[!ht]
 	\centering
@@ -1382,3 +1384,213 @@ The selected weight to perform the check was weight 7 of the conv1 layer with $\
 	\label{tab:p1-verify}
 \end{table}
 \FloatBarrier
+
+% ============================================================
+\section{Training Loop}
+\label{sec:p1-training}
+
+% [WRITE: opener — with every component verified, the training loop runs
+%  the same step over the whole dataset: 50,000 training images in batches
+%  of 64, for 20 epochs, with plain mini-batch SGD at lr = 0.01
+%  \cite{ruder2016overview, krizhevsky2009learning}. The dataset already
+%  sits in device memory (Section~\ref{sec:p1-data-batch}), so each batch
+%  is selected by pointer offset, with no copy. Reference
+%  Table~\ref{tab:p1-train-config}.]
+The training loop repeats the previously verified steps over the whole dataset. The $50{,}000$ training images of the CIFAR-10 dataset~\cite{krizhevsky2009learning} are processed in batches of 64 for 20 epochs. An epoch is a full pass over the training set. The mini-batch SGD learning rate is $0.01$~\cite{ruder2016overview}, as described in Section~\ref{sec:p1-sgd}. The data pipeline described in Section~\ref{sec:p1-data-batch} transferred the whole training set to GPU memory at the beginning, so no extra transfers are needed during training. Table~\ref{tab:p1-train-config} shows the training configuration.
+
+\begin{table}[!ht]
+	\centering
+	\small
+	\begin{tabular}{ll}
+		\hline
+		\textbf{Parameter} & \textbf{Value} \\
+		\hline
+		Epochs                     & 20 \\
+		Batch size $N$             & 64 \\
+		Batches per epoch          & 781 ($781 \times 64 = 49{,}984$ images) \\
+		Optimiser                  & plain mini-batch SGD, no momentum \\
+		Learning rate              & 0.01 \\
+		Data order                 & fixed, no shuffling \\
+		Test images evaluated      & 9,984 (156 batches of 64) \\
+		Convolution algorithms     & chosen by \code{Find*} (forward and backward) \\
+		\hline
+	\end{tabular}
+	\caption{Training configuration of the phase 1 network.}
+	\label{tab:p1-train-config}
+\end{table}
+
+% [WRITE: the loop structure — two nested loops: epochs outside, batches
+%  inside. Each batch pointer is the dataset base plus b * 64 * 3072 floats
+%  (labels: b * 64). One iteration = forward, loss, backward chain, six
+%  updates — the same step verified in the overfit test. The batch loss
+%  is copied back and accumulated to report the average loss per epoch.
+%  Reference Listing~\ref{lst:p1-train-loop}.]
+The code includes two \code{for} loops. The outer loop iterates over epochs, and the inner loop iterates over the $781$ batches in each epoch. Each batch is selected by pointer arithmetic, with its images starting at the base of the dataset buffer plus the batch index multiplied by 64 images of $3{,}072$ values each. The labels start 64 positions further for each batch. The pointer arithmetic ensures no data is copied; instead, each layer reads from a different position in the same buffer. For each batch iteration, the whole training process runs through the forward, backward, and update chains. After calculating each batch’s loss, the value is copied back to the host and accumulated into the \code{epoch\_loss} variable so the average loss can be calculated at the end and reported. Listing~\ref{lst:p1-train-loop} illustrates the code snippet of this sequence. 
+
+\begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={The complete training loop of \code{main.cu}: each batch is a pointer offset into the dataset stored on the device, followed by the verified forward, backward and update sequence and a per-epoch test evaluation.}, label={lst:p1-train-loop}]
+	const int   num_epochs = 20;
+	const float lr         = 0.01f;
+	
+	std::cout << "\n=== TRAINING (" << num_epochs << " epochs, "
+	<< num_batches << " batches/epoch, lr=" << lr << ") ===" << std::endl;
+	
+	for (int epoch = 0; epoch < num_epochs; epoch++) {
+		
+		float epoch_loss = 0.0f;
+		
+		for (int b = 0; b < num_batches; b++) {
+			
+			// This batch's slice of the dataset (*---*) pointer arithmetic, no copying
+			float*   batch_images = d_train_images + (size_t)b * in_n * image_size;
+			uint8_t* batch_labels = d_train_labels + (size_t)b * in_n;
+			
+			// --- forward ---
+			forward_layer(cudnn, layer1, batch_images, d_workspace);
+			forward_layer(cudnn, layer2, layer1.d_pool_out, d_workspace);
+			forward_layer(cudnn, layer3, layer2.d_pool_out, d_workspace);
+			forward_fc_layer(cudnn, cublas, fc1, layer3.d_pool_out);
+			forward_fc_layer(cudnn, cublas, fc2, fc1.d_output);
+			forward_fc_layer(cudnn, cublas, fc3, fc2.d_output);
+			forward_loss_layer(cudnn, loss, fc3.d_output, batch_labels);
+			
+			// --- backward ---
+			backward_loss_layer(loss, batch_labels);
+			backward_fc_layer(cudnn, cublas, fc3, fc2.d_output,      loss.d_grad_logits);
+			backward_fc_layer(cudnn, cublas, fc2, fc1.d_output,      fc3.d_grad_input);
+			backward_fc_layer(cudnn, cublas, fc1, layer3.d_pool_out, fc2.d_grad_input);
+			backward_conv_layer(cudnn, layer3, layer2.d_pool_out, fc1.d_grad_input,    d_workspace);
+			backward_conv_layer(cudnn, layer2, layer1.d_pool_out, layer3.d_grad_input, d_workspace);
+			backward_conv_layer(cudnn, layer1, batch_images,      layer2.d_grad_input, d_workspace);
+			
+			// --- update ---
+			update_conv_layer(layer1, lr);
+			update_conv_layer(layer2, lr);
+			update_conv_layer(layer3, lr);
+			update_fc_layer(fc1, lr);
+			update_fc_layer(fc2, lr);
+			update_fc_layer(fc3, lr);
+			
+			// --- accumulate this batch's loss ---
+			float batch_loss;
+			CHECK_CUDA(cudaMemcpy(&batch_loss, loss.d_final_loss, sizeof(float),
+			cudaMemcpyDeviceToHost));
+			epoch_loss += batch_loss;
+		}
+		
+		float acc = evaluate(cudnn, cublas, layer1, layer2, layer3, fc1, fc2, fc3, 
+		d_test_images, test_labels, num_test, in_n, image_size, d_workspace);
+		
+		std::cout << "  epoch " << epoch
+		<< "  avg loss = " << (epoch_loss / num_batches) 
+		<<  "  test acc = " << acc << "%" << std::endl << std::endl;
+	}
+\end{lstlisting}
+
+% [WRITE: evaluation — after every epoch, evaluate() runs the forward pass
+%  only (no loss, no backward, no update) over the test set, copies the
+%  64x10 logits to the host, and picks the class with the largest logit.
+%  No softmax is needed: it preserves order, so the largest logit is the
+%  most probable class. Integer division leaves 16 test images unused
+%  (9,984 evaluated) and 16 training images per epoch. Accuracy and loss
+%  curves: Chapter 7. Reference Listing~\ref{lst:p1-eval}.]
+The function \code{evaluate()} is defined in \code{main.cu} and runs after every epoch. It evaluates the network's accuracy on unseen data, meaning the $10{,}000$ images in the CIFAR-10 test set. As with the training set, the test set is processed in batches of 64 images, using the same pointer arithmetic as in training. Since this is evaluation and not training, only the forward pass is run. The 640 logits in each batch, ten per image, are copied back to the host. The logits on the host are stored in a flat array in memory in row-major order. So the indexing logic is similar to previous cases: the score for class $c$ for image $i$ is at index $i \times 10 + c$, since \code{out\_features} is 10. For each image, the function finds the best score (the largest) by first assuming class 0 is best, then comparing it with the other nine scores and keeping the larger one along with its class index. This prediction is then compared with the true label. The \code{if (best\_class == test\_labels[b * in\_n + i]) correct++;} line uses the same indexing logic since the labels of the whole test set are held in a single list and each match increases the \code{correct} variable counter. Moreover, since integer division of \code{num\_test / in\_n} yields $10{,}000 / 64 = 156$, the last 16 images are skipped because they cannot fill a full batch. The same logic applies to the training. Finally, it returns the percentage of correct predictions, which is printed along with the epoch's average loss. Listing~\ref{lst:p1-eval} shows the complete function, and Chapter 6 presents the resulting accuracy and loss curves.
+
+\begin{lstlisting}[style=cuda, caption={The \code{evaluate} function of \code{main.cu}: a forward-only pass over the test set, followed by an argmax over the ten logits of each image.}, label={lst:p1-eval}]
+	float evaluate(cudnnHandle_t cudnn, cublasHandle_t cublas,
+	convLayer& layer1, convLayer& layer2, convLayer& layer3,
+	fcLayer& fc1, fcLayer& fc2, fcLayer& fc3,
+	float* d_test_images, const std::vector<uint8_t>& test_labels,
+	int num_test, int in_n, int image_size, void* d_workspace){
+		
+		int correct = 0;
+		const int test_batches = num_test / in_n;
+		std::vector<float> h_logits(in_n * fc3.out_features);
+		
+		for (int b = 0; b < test_batches; b++) {
+			float* batch_images = d_test_images + (size_t)b * in_n * image_size;
+			
+			forward_layer(cudnn, layer1, batch_images, d_workspace);
+			forward_layer(cudnn, layer2, layer1.d_pool_out, d_workspace);
+			forward_layer(cudnn, layer3, layer2.d_pool_out, d_workspace);
+			forward_fc_layer(cudnn, cublas, fc1, layer3.d_pool_out);
+			forward_fc_layer(cudnn, cublas, fc2, fc1.d_output);
+			forward_fc_layer(cudnn, cublas, fc3, fc2.d_output);
+			
+			CHECK_CUDA(cudaMemcpy(h_logits.data(), fc3.d_output,
+			in_n * fc3.out_features * sizeof(float),
+			cudaMemcpyDeviceToHost));
+			
+			for (int i = 0; i < in_n; i++) {
+				int   best_class = 0;
+				float best_logit = h_logits[i * fc3.out_features + 0];
+				for (int c = 1; c < fc3.out_features; c++) {
+					if (h_logits[i * fc3.out_features + c] > best_logit) {
+						best_logit = h_logits[i * fc3.out_features + c];
+						best_class = c;
+					}
+				}
+				if (best_class == test_labels[b * in_n + i]) correct++;
+			}
+		}
+		
+		return 100.0f * correct / (test_batches * in_n);   // accuracy %
+	}
+\end{lstlisting}
+
+% ============================================================
+\section{The Pinned-Algorithm Decision}
+\label{sec:p1-pinned}
+
+% [WRITE: intent — the natural choice is to let cuDNN pick the fastest
+%  algorithm: Find* runs every candidate on the real layer shapes, times
+%  them, and returns them ranked; the code kept the first
+%  \cite{nvidia_cudnn_docs}. Phase 1 (including the training run) used
+%  this for all three convolutions of every layer.]
+
+% [WRITE: obstacle — on the shared server the winner was not stable: the
+%  same binary, unchanged, chose different algorithms from run to run, and
+%  the shared workspace changed with them (52,352 / 3,833,856 / 204,928 B).
+%  Timing noise from other users flips the ranking when two candidates are
+%  close. Correctness is unaffected (all algorithms compute the same
+%  convolution, up to rounding), but a baseline must mean one fixed
+%  algorithm. Reference Table~\ref{tab:p1-find}.]
+
+\begin{table}[!ht]
+	\centering
+	\small
+	\begin{tabular}{llll}
+		\hline
+		\textbf{Layer} & \textbf{Forward} & \textbf{Backward filter} & \textbf{Backward data} \\
+		\hline
+		Conv1 & 0 (\code{IMPLICIT\_GEMM}) & 0 (\code{ALGO\_0}) & 0 (\code{ALGO\_0}) \\
+		Conv2 & 6 (\code{WINOGRAD})      & 0 (\code{ALGO\_0}) & 4 (\code{WINOGRAD}) \\
+		Conv3 & 0 (\code{IMPLICIT\_GEMM}) & 0 (\code{ALGO\_0}) & 4 (\code{WINOGRAD}) \\
+		\hline
+	\end{tabular}
+	\caption{Algorithms returned by \code{Find*} in one run, recorded before the forward algorithm was pinned. Other runs of the same binary selected different algorithms, with shared workspace sizes of 52{,}352, 3{,}833{,}856 and 204{,}928 bytes.}
+	\label{tab:p1-find}
+\end{table}
+
+% [WRITE: resolution — the forward algorithm is pinned to
+%  IMPLICIT_PRECOMP_GEMM. Why this one: it is a GEMM-based direct method
+%  (implicit im2col with precomputed indices), the closest cuDNN
+%  counterpart to the direct convolution of Lopes \cite{lopes2026open},
+%  so it gives a like-for-like comparison. It is not cuDNN's fastest
+%  (Winograd can be faster on 3x3), which is reported separately in
+%  Chapter~\ref{ch:results}. The Find* line is kept, commented, as a record.
+%  Reference Listing~\ref{lst:p1-pin}.]
+
+\begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={Pinning the forward algorithm in \code{create\_layer}. The \code{Find*} result is kept as a comment; only the forward algorithm is fixed.}, label={lst:p1-pin}]
+	//layer.algo = perf[0].algo;    // Find* (*---*) nondeterministic, kept for reference (thesis finding)
+	layer.algo = CUDNN_CONVOLUTION_FWD_ALGO_IMPLICIT_PRECOMP_GEMM;
+\end{lstlisting}
+
+% [WRITE: scope and consequences — only the forward convolution is pinned,
+%  since it is the only operation phase 2 replaces and benchmarks; the two
+%  backward algorithms still come from Find* (Section~\ref{sec:p1-bwd-conv}).
+%  The pin was introduced at the start of phase 2, after the training run,
+%  so the reported training used Find* throughout. With the pin all layers
+%  use algorithm 1; test accuracy 67.47% vs 67.69% before (floating-point
+%  order, not a change in behaviour); full forward pass slower
+%  (0.194 ms), because Winograd on conv2 is no longer used — an accepted
+%  cost for a stable baseline.]
