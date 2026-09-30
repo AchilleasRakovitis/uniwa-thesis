@@ -454,7 +454,7 @@ Operations like convolution, pooling, and ReLU activation are configured similar
 %  stores an algorithm for the forward call. The reason the choice was later fixed to one
 %  specific algorithm is a finding in its own right, deferred to §\ref{sec:p1-pinned}.
 %  No table, no snippet — one short forward-referencing paragraph.]
-The cuDNN library can automatically select the best convolution algorithm by timing them and returning the fastest one. This happens when each layer is created, as the code queries and stores the fastest one for the forward call to use. This proved unreliable for a stable benchmark due to non-deterministic behavior, which is examined further in Section~\ref{sec:p1-pinned}, so each layer was pinned to a specific algorithm instead.
+The cuDNN library can automatically select the best convolution algorithm by timing them and returning the fastest one. This happens when each layer is created, as the code queries and stores the fastest one for the forward call to use. This proved unreliable for a stable benchmark due to non-deterministic behaviour, which is examined further in Section~\ref{sec:p1-pinned}, so each layer was pinned to a specific algorithm instead.
 
 % [WRITE: 1 paragraph — the four chained ops + the beta exception. forward_layer runs the
 %  four calls in order (Listing~\ref{lst:p1-conv-forward}); each computes
@@ -1113,7 +1113,7 @@ After the backward pass, every parameter has a gradient value. For the network t
 %  by layer. Variance scaled to fan-in \cite{glorot2010understanding}; He's
 %  factor of 2 compensates for ReLU zeroing half the outputs
 %  \cite{he2015delving}. Reference Equation~\ref{eq:p1-he}.]
-In the early stages of the network’s implementation, the constant value of $0.01$ was used for every weight. This was done initially to help with debugging the forward pass and the untrained loss. A network needs random values to learn at first because identical weights produce identical outputs and, therefore, identical gradients, so the neurons remain identical after every update and can never learn different features. The scale of randomness is critical to the network's learning behavior. Weights that are too large cause activations to grow from layer to layer. On the other hand, if they are too small, the signal shrinks towards zero. Glorot and Bengio showed that choosing the weight variance based on the number of inputs keeps the signal roughly constant across layers~\cite{glorot2010understanding}. He et al.\ adapted this rule to ReLU networks since ReLU sets about half of layer's outputs to zero, they double the variance to compensate~\cite{he2015delving}. This thesis uses He initialization, as shown in Equation~\ref{eq:p1-he}.
+In the early stages of the network’s implementation, the constant value of $0.01$ was used for every weight. This was done initially to help with debugging the forward pass and the untrained loss. A network needs random values to learn at first because identical weights produce identical outputs and, therefore, identical gradients, so the neurons remain identical after every update and can never learn different features. The scale of randomness is critical to the network's learning behaviour. Weights that are too large cause activations to grow from layer to layer. On the other hand, if they are too small, the signal shrinks towards zero. Glorot and Bengio showed that choosing the weight variance based on the number of inputs keeps the signal roughly constant across layers~\cite{glorot2010understanding}. He et al.\ adapted this rule to ReLU networks since ReLU sets about half of layer's outputs to zero, they double the variance to compensate~\cite{he2015delving}. This thesis uses He initialization, as shown in Equation~\ref{eq:p1-he}.
 
 \begin{equation}
 	w \sim \mathcal{N}\!\left(0,\ \sigma^2\right), \qquad \sigma^2 = \frac{2}{n_{\mathrm{in}}}
@@ -1546,6 +1546,7 @@ The function \code{evaluate()} is defined in \code{main.cu} and runs after every
 %  them, and returns them ranked; the code kept the first
 %  \cite{nvidia_cudnn_docs}. Phase 1 (including the training run) used
 %  this for all three convolutions of every layer.]
+The easiest way to choose a convolution algorithm is to let the cuDNN library decide. The \code{Find*} routines run every algorithm on the actual layer shapes and rank them from fastest to slowest as mentioned in more detail in Section~\ref{sec:cudnn-algo-select}~\cite{nvidia_cudnn_docs}. When creating each layer, the implementation called these routines and kept the first result. The \code{Find*} routines were used for selecting the convolution algorithm for the forward pass plus the backward filter and data.
 
 % [WRITE: obstacle — on the shared server the winner was not stable: the
 %  same binary, unchanged, chose different algorithms from run to run, and
@@ -1554,6 +1555,7 @@ The function \code{evaluate()} is defined in \code{main.cu} and runs after every
 %  close. Correctness is unaffected (all algorithms compute the same
 %  convolution, up to rounding), but a baseline must mean one fixed
 %  algorithm. Reference Table~\ref{tab:p1-find}.]
+On the shared server used to implement this thesis work, letting cuDNN pick the fastest algorithm proved unreliable. The behaviour was non-deterministic, with the same binary file selecting different algorithms across runs, although one selection could persist for many consecutive runs. The shared workspace byte count also changed unpredictably across runs from $52{,}352$ to $3{,}833{,}856$ and finally to $204{,}928$, confirming the algorithm change. The most likely cause of this non-deterministic behaviour is the shared server environment, where different people running tasks at the same time add noise to the measurements. The final results do not change apart from rounding differences because, regardless of the algorithm, the same convolution is performed. A benchmark baseline, however, must always refer to the same algorithm; otherwise, a measured cuDNN time could mean a different algorithm on each run. For this reason, the forward algorithm was later fixed manually, as described below.
 
 \begin{table}[!ht]
 	\centering
@@ -1579,6 +1581,7 @@ The function \code{evaluate()} is defined in \code{main.cu} and runs after every
 %  (Winograd can be faster on 3x3), which is reported separately in
 %  Chapter~\ref{ch:results}. The Find* line is kept, commented, as a record.
 %  Reference Listing~\ref{lst:p1-pin}.]
+The convolution algorithm performed for the forward pass was therefore fixed to \code{IMPLICIT\_PRECOMP\_GEMM}. This algorithm is chosen as it is the closest behaviourally to the direct convolution suggested by Lopes~\cite{lopes2026open} that phase 2 follows. This algorithm is not necessarily the fastest option, and \code{WINOGRAD}, for instance, can be faster for small filters. The differences between \code{IMPLICIT\_PRECOMP\_GEMM} and \code{WINOGRAD} on benchmarks are reported separately in Chapter~\ref{ch:results}. The original implementation with the \code{Find*} routines was kept as commented code as a record of the finding. Listing~\ref{lst:p1-pin} shows the code change from automatic selection to manual pinning.
 
 \begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={Pinning the forward algorithm in \code{create\_layer}. The \code{Find*} result is kept as a comment; only the forward algorithm is fixed.}, label={lst:p1-pin}]
 	//layer.algo = perf[0].algo;    // Find* (*---*) nondeterministic, kept for reference (thesis finding)
@@ -1594,3 +1597,4 @@ The function \code{evaluate()} is defined in \code{main.cu} and runs after every
 %  order, not a change in behaviour); full forward pass slower
 %  (0.194 ms), because Winograd on conv2 is no longer used — an accepted
 %  cost for a stable baseline.]
+Since only the convolution in the forward pass is benchmarked, this is the only algorithm pinned with the other two backward algorithms still selected with the \code{Find*} routines selecting the algorithms, as described in Section~\ref{sec:p1-bwd-conv}. The pin was introduced at the start of phase 2, after the training run, so the training reported in this chapter used the \code{Find*} selection throughout. After pinning, all three layers use the same algorithm. A training run achieved 67.47\% test accuracy, compared with 67.69\% for the same run before pinning. This small difference can be attributed to the order of floating-point additions, not to a change in behaviour.

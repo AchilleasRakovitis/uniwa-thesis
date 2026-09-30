@@ -1,0 +1,129 @@
+\chapter{Phase~2 Implementation: Custom Convolution Kernels}
+\label{ch:phase2}
+
+% [WRITE: intro --- phase 2 replaces only cudnnConvolutionForward with custom kernels;
+%  three kernels of increasing reuse, each verified against the pinned baseline
+%  (Section~\ref{sec:p1-pinned}); timings are in Chapter~\ref{ch:results}.]
+
+\section{From cuDNN to Custom Kernels}
+\label{sec:p2-setup}
+
+\subsection{Scope and the Reference Model}
+\label{sec:p2-model}
+
+% [WRITE: scope --- forward convolution only; bias, ReLU, pooling and the whole backward
+%  pass stay on cuDNN; matches Lopes, who addresses inference only~\cite{lopes2026open}.]
+
+\begin{equation}
+	\mathbf{Y} = \mathbf{W}\mathbf{X}', \qquad
+	\mathbf{Y} \in \mathbb{R}^{K \times NHW},\;
+	\mathbf{W} \in \mathbb{R}^{K \times CRS},\;
+	\mathbf{X}' \in \mathbb{R}^{CRS \times NHW}
+	\label{eq:p2-gemm}
+\end{equation}
+
+% [WRITE: direct convolution --- joined indices turn the layer into Y = WX'
+%  (Eq.~\ref{eq:p2-gemm}); im2col would build X' explicitly (~9x the input);
+%  Lopes keeps the matrix view only to DEFINE tiles and reads the plain input X
+%  through them~\cite{lopes2026open}; link to Section~\ref{sec:cublas-gemm-map}.]
+
+\begin{figure}[!ht]
+	\centering
+	\begin{tikzpicture}[
+		lvl/.style={draw, rounded corners=2pt, minimum width=2.4cm,
+			minimum height=0.7cm, font=\small\bfseries},
+		done/.style={lvl, fill=teal!15},
+		todo/.style={lvl, fill=gray!8, dashed},
+		desc/.style={anchor=west, font=\small, text width=5.6cm},
+		impl/.style={anchor=west, font=\small\itshape, text width=3.2cm}]
+		\node[font=\small\bfseries] at (0,5)   {Level};
+		\node[desc, font=\small\bfseries] at (1.5,5) {Executed by / role};
+		\node[impl, font=\small\bfseries] at (7.4,5) {This thesis};
+		\node[todo] (t0) at (0,4) {T0 \;(serial)};
+		\node[desc] at (1.5,4) {block outer loop; reduction split, mutex-guarded accumulation};
+		\node[impl] at (7.4,4) {not implemented};
+		\node[done] (t1) at (0,3) {T1 \;(parallel)};
+		\node[desc] at (1.5,3) {thread block; tile staged in shared memory};
+		\node[impl] at (7.4,3) {Section~\ref{sec:p2-tiled}};
+		\node[todo] (t2) at (0,2) {T2 \;(serial)};
+		\node[desc] at (1.5,2) {warp middle loop; enlarges T1};
+		\node[impl] at (7.4,2) {not implemented};
+		\node[todo] (t3) at (0,1) {T3 \;(parallel)};
+		\node[desc] at (1.5,1) {warp; shared-memory access pattern, broadcast, vector loads};
+		\node[impl] at (7.4,1) {not designed explicitly};
+		\node[done] (t4) at (0,0) {T4 \;(serial)};
+		\node[desc] at (1.5,0) {one thread; small convolution held in registers};
+		\node[impl] at (7.4,0) {Section~\ref{sec:p2-regtiled}};
+		\draw[->, thick] (-1.6,0) -- node[left, font=\small, align=center]{each level\\expands\\the one\\below} (-1.6,4);
+		\node[font=\small, anchor=west] at (-1.6,-0.9)
+		{All tile sizes equal to one: the naive kernel (Section~\ref{sec:p2-naive}).};
+	\end{tikzpicture}
+	\caption{The tile hierarchy of Lopes~\cite{lopes2026open}, alternating serial and parallel
+		levels. Shaded levels are implemented in this chapter; dashed levels are left to future work.}
+	\label{fig:p2-tiles}
+\end{figure}
+
+% [WRITE: hierarchy + constraints --- T0--T4 alternate serial/parallel (Figure~\ref{fig:p2-tiles});
+%  sizes chosen analytically: AI >= AG with AG = MM/LM; Lopes's GPUs MM = 128 so AG = 4,
+%  on Turing 64 FP32 units/SM give AG = 2~\cite{nvidia_turing_whitepaper}; registers < 170
+%  (his kernel 159, 12 warps/SM) and shared memory < 21.3 KiB per block so that 3 blocks
+%  fit per SM~\cite{lopes2026open}. This chapter builds T1 and T4 by hand; the analytic
+%  selection is future work (Chapter~\ref{ch:results}).]
+
+\subsection{Code Changes}
+\label{sec:p2-code}
+
+% [WRITE: pin + files --- forward algorithm pinned to IMPLICIT_PRECOMP_GEMM
+%  (Section~\ref{sec:p1-pinned}); new files conv_kernels.h/.cu; ConvDims groups the eight
+%  dimensions, passed by value so the kernel can read it (Listing~\ref{lst:p2-dims}).]
+
+\needspace{8\baselineskip}
+\begin{lstlisting}[style=cuda, caption={The \code{ConvDims} struct (\code{include/conv\_kernels.h}).}, label={lst:p2-dims}]
+	struct ConvDims{
+		int N; // batch size (64)
+		int C; // input channels
+		int H; // input/output height (same due to padding)
+		int W; // input/output width;
+		int K; // number of filters same as output channels
+		int R; // filter height (3)
+		int S; // filter width (3);
+		int pad; // padding (R / 2 = 1) 
+	};
+\end{lstlisting}
+
+% [WRITE: dispatch --- the ConvImpl enum names each implementation; run_conv_once
+%  dispatches through one switch, cuDNN case included, so every implementation runs
+%  through the same path; adding a kernel = one enum value + one case
+%  (Listings~\ref{lst:p2-enum} and~\ref{lst:p2-switch}).]
+
+\needspace{8\baselineskip}
+\begin{lstlisting}[style=cuda, caption={Implementation selector (\code{include/benchmark.h}).}, label={lst:p2-enum}]
+	enum ConvImpl{
+		CONV_CUDNN = 0,
+		CONV_NAIVE,
+		CONV_TILED,
+		CONV_REGTILED,
+		//REST
+		CONV_IMPL_COUNT
+	};
+\end{lstlisting}
+
+\begin{lstlisting}[style=cuda, caption={Dispatch of the custom kernels in \code{run\_conv\_once} (\code{src/benchmark.cu}); the \code{CONV\_CUDNN} case calls \code{cudnnConvolutionForward} with the pinned algorithm.}, label={lst:p2-switch}]
+	case CONV_NAIVE:
+	launch_conv_naive(d_input, layer.d_filter, d_out, d);
+	break;
+	case CONV_TILED:
+	launch_conv_tiled(d_input, layer.d_filter, d_out, d);
+	break;
+	case CONV_REGTILED:
+	launch_conv_regtiled(d_input, layer.d_filter, d_out, d);
+	break;
+	default:
+	break;
+}
+\end{lstlisting}
+
+% [WRITE: verification --- each verify_* routine runs cuDNN and the kernel on the same
+%  input into private buffers (training untouched); reports max abs diff with index,
+%  max rel diff, count > 1e-3; PASS if max abs diff < 1e-3; tolerance because float
+%  addition is not associative; results in Table~\ref{tab:p2-resources}.]
