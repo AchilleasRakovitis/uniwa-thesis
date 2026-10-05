@@ -185,6 +185,9 @@ enum ConvImpl{
 %  diff < 1e-3; tolerance because float addition is not associative; the routines of
 %  the other two kernels are identical apart from names; Winograd entries are timing
 %  references only and not verified; results in Table~\ref{tab:p2-resources}.]
+Each kernel has its own verification function. This function is in \code{conv\_kernel} file and is named \code{verify*}, with the name of the kernel appended. The first part of the function follows the same pattern as the phase 1 code in Chapter~\ref{ch:phase1}. More specifically, it allocates two private device buffers, and it runs the \code{cudnnConvolutionForward} routine with the pinned algorithm into one buffer and the custom kernel into the other. Finally, it copies both results back to the host. The training pipeline is never touched because the buffers are private. The new code, shown in Listing~\ref{lst:p2-verify}, compares the results. It walks over every output element and records three things. First is the largest absolute difference and the index where it occurs; second is the largest relative difference; and finally, the number of elements above the $ 10^ {- 3} $ threshold. The index is kept for debugging purposes because a low index points to the padding, whereas an interior one points to the addressing. 
+
+A custom kernel is considered correct if the largest absolute difference is below $10^{-3}$. Exact equality is not not required, since floating-point addition is not associative and a kernel summing in a different order can change the last bits. The functions for the tiled and the register-tiled kernels are identical apart from the names. The two Winograd entries are not verified in phase 2 and are timing references only. Table~\ref{tab:p2-resources} collects the results for all kernels.
 
 \begin{lstlisting}[style=cuda, caption={Output comparison in \code{verify\_conv\_naive} (\code{src/conv\_kernels.cu}). The verification routines of the tiled and register-tiled kernels are identical apart from buffer and kernel names.}, label={lst:p2-verify}]
     const float threshold = 1e-3f;
@@ -215,4 +218,272 @@ enum ConvImpl{
     printf("  max rel diff : %.3e\n", max_rel);
     printf("  elems > %.0e : %d\n", threshold, n_over);
     printf("  verdict      : %s\n", (max_abs < threshold ? "PASS" : "FAIL"));
+\end{lstlisting}
+
+\section{Naive Direct Kernel}
+\label{sec:p2-naive}
+
+% [WRITE: intro --- direct translation of Eq.~\ref{eq:p2-conv}; not from Lopes, own
+%  first-principles derivation; degenerate case of the hierarchy (all tiles = 1,
+%  Figure~\ref{fig:p2-tiles}); role: known-correct reference and lower bound that
+%  every later kernel is compared against.]
+The first kernel, the naive version, implements Equation~\ref{eq:p2-conv} directly. It does not follow the Lopes paper~\cite{lopes2026open}, whose implementation starts from the fully tiled form; instead, it is the degenerate case of the hierarchy in Figure~\ref{fig:p2-tiles}, in which every tile has size one. The logic is derived from first principles as the simplest correct kernel. In this kernel, no reuse occurs at any level. Moreover, every operand comes from global memory. This kernel serves as the first reference; after verification, all later kernels are compared against it.
+
+% [WRITE: thread mapping --- outputs independent -> one thread per (n,k,p,q); reduction
+%  (c,r,s) dependent -> serial loop in one register, one store per thread; output is 4D
+%  but grid is 3D: p,q keep x,y (adjacent q = adjacent addresses), n,k folded into z as
+%  z = n*K + k, recovered by division and remainder.]
+The output elements are computed independently, but the terms of the sum must be added together. This is why each output element is mapped to a different thread, and the dependent part remains a loop within the thread. So, each thread computes one output element $(n, k, p, q)$, loops over $(c, r, s)$, adds into a single register, and stores once at the end. Because the output has four dimensions but a CUDA grid has only three, two dimensions must be folded together to achieve correct mapping. The column $q$ and row $p$ keep the x and y dimensions since neighboring $q$ values are also neighboring addresses in memory. The image $n$ and the filter $k$ do not have a similar relation, so they share the $z$ dimension, like $z = n \cdot K + k$, with the kernel recovering $n$ by integer division and $k$ by the remainder.
+
+% [WRITE: addressing + guards --- NCHW tensors flattened by hand (Eq.~\ref{eq:p2-nchw});
+%  output strided by K, filter by R,S; bounds guard: early return for threads outside the
+%  output; padding guard: skip out-of-image terms, same as multiplying by a zero pad;
+%  all four comparisons needed (top/left negative, bottom/right over-extent).]
+Device memory is one long flat line, so each four-dimensional tensor index is manually flattened in NCHW order, with the last index changing fastest. The flattening is shown in Equation~\ref{eq:p2-nchw}. Two points need close attention. First, in the output flattening: the output is strided by $K$, the number of output channels, not by $C$. Second, the filter is strided by $R$ and $S$, not by $H$ and $W$. The naive kernel also introduces two important guards. The first is a bounds guard ensuring that only threads mapped to a valid output element get to work. The second is a padding guard inside the loop, because $p + r - \mathit{pad}$ can fall outside the image near the borders, and such terms should be skipped. Skipping with an \code{if} statement is the same as multiplying by a zero pad without building the extra copy. All four comparisons in the line \code{if(ih >= 0 \&\& ih < d.H \&\& iw >= 0 \&\& iw < d.W)} are needed because the top and left borders give negative indices, and the bottom and right borders give indices past the end.
+
+\begin{equation}
+\begin{aligned}
+  x[n,c,i,j] &\rightarrow ((n C + c) H + i) W + j \\
+  w[k,c,r,s] &\rightarrow ((k C + c) R + r) S + s \\
+  y[n,k,p,q] &\rightarrow ((n K + k) H + p) W + q
+\end{aligned}
+\label{eq:p2-nchw}
+\end{equation}
+
+\begin{lstlisting}[style=cuda, caption={The naive kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-naive}]
+__global__ void conv_forward_naive_kernel(const float* __restrict__ input, const float* __restrict__ filter,
+                                          float* __restrict__ output, ConvDims d){
+
+        // CUDA provides a 3D grid but the output is 4D, so two axes must share one
+        // grid dimension. p and q are kept separate because adjacent q values are
+        // adjacent in memory, which later milestones exploit for tiling. n and k
+        // have no such relationship, so they are folded together: pairs are
+        // enumerated with k varying fastest (z = n*K + k), and the inverse recovers
+        // n by integer division and k by remainder.
+        int q = blockIdx.x * blockDim.x + threadIdx.x;
+        int p = blockIdx.y * blockDim.y + threadIdx.y;
+        int n = blockIdx.z / d.K;
+        int k = blockIdx.z % d.K;
+
+
+        if(p >= d.H ||q>= d.W ) return;
+
+        float acc = 0;
+        for(int c = 0; c <= d.C - 1; c++){
+            for(int r = 0; r <= d.R - 1; r++){
+                for(int s = 0; s <= d.S - 1; s++){
+                    // -d.pad is needed to get the position inside the input image and not a wrong one because of padding
+                    int ih = p + r - d.pad; 
+                    int iw = q + s - d.pad;
+                    if(ih >= 0 && ih < d.H && iw >= 0 && iw < d.W){
+                        //flattening the input and the filter because in memory they got stored row-major and we have 4d tensors
+                        int in_idx = ((n*d.C + c)*d.H + ih)*d.W + iw;
+                        int flt_idx = ((k*d.C + c)*d.R + r)*d.S + s;
+                        acc += input[in_idx] * filter[flt_idx];        
+                    }
+                }
+            }
+        }
+
+        int out_idx = ((n*d.K + k)*d.H + p)*d.W + q;
+        output[out_idx] = acc;
+}
+\end{lstlisting}
+
+% [WRITE: launch --- 16x16 block (256 threads, 8 warps); grid by ceiling division so
+%  sizes not divisible by 16 still get a block (Listing~\ref{lst:p2-naive-launch});
+%  z holds all N*K pairs; Table~\ref{tab:p2-naive-grid}: at layer 3 the 8x8 output
+%  leaves 192 of 256 threads idle --- the only layer that exercises the bounds guard.]
+Each thread block has $16 \times 16 = 256$ threads, meaning eight full warps. For the grid size, ceil division is used so that an output size that is not a multiple of 16 still gets a block. Plain division would give zero blocks for the $8 \times 8$ output of layer 3. At layer 3, the $8 \times 8$ output fills only a quarter of the block, meaning that 192 out of 256 threads return at the bounds guard. This makes layer 3 the only one that actually exercises the guard. Table~\ref{tab:p2-naive-grid} shows the results per layer. 
+
+\needspace{9\baselineskip}
+\begin{lstlisting}[style=cuda, caption={Launcher of the naive kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-naive-launch}]
+void launch_conv_naive(const float* d_input, const float* d_filter, float* d_output, 
+                        const ConvDims& d){
+    dim3 block(16, 16);
+    dim3 grid( (d.W + 15) / 16, (d.H + 15) / 16, d.N * d.K);
+
+    conv_forward_naive_kernel<<<grid, block>>>(d_input, d_filter, d_output, d);
+    
+}
+\end{lstlisting}
+
+\begin{table}[!ht]
+\centering
+\caption{Launch configuration of the naive kernel for the three layers ($N = 64$, block $16 \times 16$).}
+\label{tab:p2-naive-grid}
+\begin{tabular}{lccccc}
+\toprule
+Layer & Output $H \times W$ & grid.x & grid.y & grid.z ($N K$) & Idle threads \\
+\midrule
+L1 & $32 \times 32$ & 2 & 2 & 1{,}024 & 0\% \\
+L2 & $16 \times 16$ & 1 & 1 & 2{,}048 & 0\% \\
+L3 & $8 \times 8$   & 1 & 1 & 4{,}096 & 75\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+\FloatBarrier
+
+% [WRITE: why slow --- 33 registers, no shared memory, no spills (ptxas, sm_75);
+%  every MAC loads one input and one weight from global memory: 2 FLOP per 8 bytes
+%  = 0.25 FLOP/byte, far below the TITAN RTX balance of ~24 FLOP/byte (16.3 TFLOP/s /
+%  672 GB/s), so memory-bound~\cite{williams2009roofline}; neighbouring outputs share
+%  6 of 9 inputs, read again by every thread; accesses already coalesced (q on x), so
+%  the problem is volume, not pattern --- what Sections~\ref{sec:p2-tiled}
+%  and~\ref{sec:p2-regtiled} attack.]
+The kernel uses 33 registers, no shared memory, and no spills. Its main weakness is memory traffic: for every multiply-add, it loads only one input and one weight from global memory. This makes for two floating-point operations per eight bytes, or $0.25$ FLOP per byte. The TITAN RTX used in this thesis can perform about 24 FLOPs for every byte read from memory.This means the kernel is memory-bound meaning that its arithmetic units mostly wait for data~\cite{williams2009roofline}. The waste is geometric since neighboring outputs share six of the nine input values of their window, yet every thread reads them again. Consecutive threads already read consecutive $q$ values, so the accesses are coalesced. The main problem is the traffic volume, not its pattern. Reducing that volume is the goal of the next two kernels.  
+
+\section{Shared-Memory Tiled Kernel}
+\label{sec:p2-tiled}
+
+% [WRITE: intro --- the naive kernel re-reads overlapping inputs from global memory;
+%  here each block loads its input region into shared memory ONCE and all 256 threads
+%  reuse it (Sections~\ref{sec:cuda-shared-mem} and~\ref{sec:cuda-tiling}); same
+%  computation, only the source of the operands changes; this is the T1 level of
+%  Lopes~\cite{lopes2026open}; loading structure guided by his code annex (cuDconv),
+%  implementation own.]
+The naive kernel described in the previous section reads the same input values from global memory many times because neighboring outputs share most of their $3 \times 3$ window. The shared-memory tiled kernel aims to remove repetition at the block level. Each block copies only the small part of the input it needs into the smaller, faster on-chip shared memory, rather than repeatedly copying the same values from slow global memory. The data loaded into this memory is shared among the 256 threads in each block. The arithmetic is the same as in the naive kernel; only the source of the operands changes. In the Figure showing the Lopes~\cite{lopes2026open} hierarchy, this is the T1 level, the block’s shared-memory tile. The loop code responsible for the loading was guided by the published code attached to the paper, but the implementation, variables, and channel strategy are this thesis’s own.
+
+% [WRITE: halo --- a 16x16 output tile needs an 18x18 input region: border outputs reach
+%  one pixel outside the tile; input tile = output tile + R - 1 (Figure~\ref{fig:p2-halo});
+%  sizes fixed as constants (Listing~\ref{lst:p2-tiled-const}).]
+
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[scale=0.28]
+  \fill[orange!25] (0,0) rectangle (18,18);
+  \fill[teal!20] (1,1) rectangle (17,17);
+  \draw[step=1, gray!45, very thin] (0,0) grid (18,18);
+  \draw[thick] (0,0) rectangle (18,18);
+  \draw[thick] (1,1) rectangle (17,17);
+  \node[font=\small, align=center] at (9,9) {$16 \times 16$\\output tile};
+  \draw[decorate, decoration={brace, mirror, amplitude=5pt}] (0,-0.4) -- (18,-0.4)
+    node[midway, below=6pt, font=\small] {$18 = 16 + R - 1$};
+  \draw[->] (19.5,16) -- (17.6,17.4);
+  \node[anchor=west, font=\small, align=left] at (19.5,15.4)
+    {halo: one pixel on each side,\\zero where it falls outside the image};
+  \draw[->] (-1.5,19.5) -- (0.5,17.6);
+  \node[anchor=south east, font=\small, align=right] at (-1.0,19.4)
+    {local $(0,0)$ = image $(\mathit{out\_start}-1,\ \mathit{out\_start}-1)$};
+\end{tikzpicture}
+\caption{The shared-memory tile of one block: the $16 \times 16$ output tile (shaded) and the
+one-pixel halo around it, giving an $18 \times 18$ region loaded per channel.}
+\label{fig:p2-halo}
+\end{figure}
+
+\begin{lstlisting}[style=cuda, caption={Tile constants of the shared-memory kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-tiled-const}]
+//--- M3 shared-tiled constants ---
+#define TILED_BLK 16 // threads per block dimension
+#define TILED_SH 18 // shared tile = TILED_BLK + R - 1 (16 + 3 - 1)
+\end{lstlisting}
+
+% [WRITE: two coordinate systems + load --- one cell has a local name (0..17 inside the
+%  tile) and an image name (can be -1 in the halo); image = out_start - pad + local;
+%  grid-stride loop: 256 threads fill 324 cells, the first 68 load two; out-of-image
+%  cells written as 0, so padding is handled once, at load time.]
+
+% [WRITE: one channel at a time --- all channels at once at layer 3 would need
+%  18*18*32*4 = 41,472 B (about 40.5 KiB), almost twice the 21.3 KiB budget of
+%  Section~\ref{sec:p2-model}; one channel needs 1,296 B; cost: the tile is reloaded for
+%  every channel.]
+
+% [WRITE: two barriers --- __syncthreads() after the load (tile complete before anyone
+%  reads) and after the compute (everyone done before the next channel overwrites it):
+%  2C barriers per block; both OUTSIDE the bounds guard, because every thread must reach
+%  a barrier or the others wait forever (deadlock); so no early return here, the guard
+%  wraps only the compute and the store.]
+
+% [WRITE: clean read --- shared index (threadIdx.y + r, threadIdx.x + s): the +pad of the
+%  halo and the -pad of the filter offset cancel; the inner loop needs no bounds check,
+%  unlike the naive kernel (Listing~\ref{lst:p2-tiled}).]
+
+\begin{lstlisting}[style=cuda, caption={The shared-memory tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-tiled}]
+__global__ void conv_forward_tiled_kernel(const float* __restrict__ input, const float* __restrict__ filter,
+                                          float* __restrict__ output, ConvDims d){
+
+    // assigns an index to each element while flattening from 2d to 1d
+    int flat_id = threadIdx.y * TILED_BLK + threadIdx.x;
+    
+    // thread index for the output pixels, q = col, p = row
+    int q = blockIdx.x * blockDim.x + threadIdx.x;
+    int p = blockIdx.y * blockDim.y + threadIdx.y;
+    
+    // making 4d compatible to 3d thread mapping, n = image, k = filter 
+    int n = blockIdx.z / d.K;
+    int k = blockIdx.z % d.K;
+
+    // mapping where does the output tile start, needed for the shared tile
+    int out_row_start = blockIdx.y * TILED_BLK;
+    int out_col_start = blockIdx.x * TILED_BLK;
+
+    // sum accumulator for convolution
+    float acc = 0.0f;
+
+    // declaring the shared memory buffer 
+    __shared__ float tile[TILED_SH * TILED_SH];
+
+    //loading each channel seperately
+    for(int c = 0; c < d.C; c++){
+        
+        //load the shared tile of channel c in shared memory
+        for(int idx = flat_id; idx < TILED_SH * TILED_SH; idx+= TILED_BLK*TILED_BLK){
+            // converting 1d into 2d for the shared tile access
+            int local_row = idx / TILED_SH;
+            int local_col = idx % TILED_SH;
+            
+            //going from the shared tile to the input image
+            int ih = out_row_start - d.pad + local_row;
+            int iw = out_col_start - d.pad + local_col;
+
+            // bounds check and NCHW flattening indexing
+            if(ih >= 0 && ih < d.H && iw >= 0 && iw < d.W){
+                tile[idx] = input[((n * d.C + c) * d.H + ih) * d.W + iw];
+            }else{
+                tile[idx] = 0.0f;
+            }
+        }
+
+        __syncthreads();
+
+        if(p < d.H && q < d.W){
+            // scanning the filter
+            for(int r = 0; r < d.R; r++){
+                for(int s = 0; s < d.S; s++){
+                    //read from the shared buffer
+                    float in_val = tile[(threadIdx.y + r) * TILED_SH + (threadIdx.x + s)];
+                    //same index flattening like in the naive for the filter
+                    float w_val = filter[((k * d.C + c) * d.R + r) * d.S + s];
+                    //conv MAC computation
+                    acc += in_val * w_val;
+                }
+            }
+        }
+
+        __syncthreads();
+    }
+
+    //bounds check and write to the output 
+    if(p < d.H && q < d.W){
+        output[((n * d.K + k) * d.H + p) * d.W + q] = acc;
+    }
+
+}
+\end{lstlisting}
+
+% [WRITE: launch + resources --- same launch shape as the naive kernel, written with the
+%  constants (Listing~\ref{lst:p2-tiled-launch}); 61 registers, 1,296 B shared memory,
+%  no spills: far below the 170-register and 21.3 KiB budgets; what is still missing
+%  (each shared value read once per thread that needs it) is the subject of
+%  Section~\ref{sec:p2-regtiled}.]
+
+\needspace{9\baselineskip}
+\begin{lstlisting}[style=cuda, caption={Launcher of the shared-memory tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-tiled-launch}]
+void launch_conv_tiled(const float* d_input, const float* d_filter, float* d_output, const ConvDims& d){
+    
+    dim3 block(TILED_BLK, TILED_BLK);
+    dim3 grid( (d.W + TILED_BLK - 1) / TILED_BLK, (d.H + TILED_BLK - 1) / TILED_BLK, d.N * d.K);
+
+    conv_forward_tiled_kernel<<<grid, block>>>(d_input, d_filter, d_output, d);
+}
 \end{lstlisting}
