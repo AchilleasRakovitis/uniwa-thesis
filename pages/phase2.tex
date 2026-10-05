@@ -55,7 +55,7 @@ Lopes organizes the computation as five nested tiles, alternating between serial
   \item[T4] (serial) One thread computes a few neighboring outputs, keeping the values it needs on its own registers. 
   \item[T3] (parallel) The 32 threads of a warp read shared memory together, arranged so that they do not collide on the same memory banks.
   \item[T2] (serial) Each warp loops a few extra times, so a block can cover a bigger tile.
-  \item[T1] (parallel) The whole block loads one piece of the input into shared memory and every thread reuses it.
+	  \item[T1] (parallel) The whole block loads one piece of the input into shared memory and every thread reuses it.
   \item[T0] (serial) The sum over channels is split between several blocks, and each adds its partial result into the output using a mutex so two blocks do not write at the same time.
 \end{description}
 The paper does not pick them by trial and error; instead, it derives them from the hardware, so the arithmetic units set the speed rather than memory. This choice introduces two resource limits. Each thread uses no more than 170 registers, and each block uses less than $21.3$ KiB of shared memory, so three blocks can fit on the same SM at the same time, with one working while another waits for memory. This thesis implements two levels of this hierarchy with fixed, hand-chosen sizes. These are T1, the block's shared memory tile (Section~\ref{sec:p2-tiled}), and T4, the small register tile for each thread (Section~\ref{sec:p2-regtiled}). The next section covers the naive kernel base, which is the degenerate case in which every tile has size one. The two resource limits are still respected and used as design budgets in the kernels that follow.
@@ -342,12 +342,18 @@ The kernel uses 33 registers, no shared memory, and no spills. Its main weakness
 %  computation, only the source of the operands changes; this is the T1 level of
 %  Lopes~\cite{lopes2026open}; loading structure guided by his code annex (cuDconv),
 %  implementation own.]
-The naive kernel described in the previous section reads the same input values from global memory many times because neighboring outputs share most of their $3 \times 3$ window. The shared-memory tiled kernel aims to remove repetition at the block level. Each block copies only the small part of the input it needs into the smaller, faster on-chip shared memory, rather than repeatedly copying the same values from slow global memory. The data loaded into this memory is shared among the 256 threads in each block. The arithmetic is the same as in the naive kernel; only the source of the operands changes. In the Figure showing the Lopes~\cite{lopes2026open} hierarchy, this is the T1 level, the block’s shared-memory tile. The loop code responsible for the loading was guided by the published code attached to the paper, but the implementation, variables, and channel strategy are this thesis’s own.
+The naive kernel described in the previous section reads the same input values from global memory many times because neighboring outputs share most of their $3 \times 3$ window. The shared-memory tiled kernel aims to remove repetition at the block level. Each block copies only the small part of the input it needs into the smaller, faster on-chip shared memory, rather than repeatedly copying the same values from slow global memory. The data loaded into this memory is shared among the 256 threads in each block. The arithmetic is the same as in the naive kernel; only the source of the operands changes. In the Figure~\ref{fig:p2-tiles} showing the Lopes~\cite{lopes2026open} hierarchy, this is the T1 level, the block’s shared-memory tile. The loop code responsible for the loading was guided by the published code attached to the paper, but the implementation, variables, and channel strategy are this thesis’s own.
 
 % [WRITE: halo --- a 16x16 output tile needs an 18x18 input region: border outputs reach
 %  one pixel outside the tile; input tile = output tile + R - 1 (Figure~\ref{fig:p2-halo});
 %  sizes fixed as constants (Listing~\ref{lst:p2-tiled-const}).]
+A thread block computing a $16 \times 16$ output tile needs a slightly larger input region. Because the filter should be centered on the output pixel of the shared tile, the $3 \times 3$ window of every output on the tile’s border reaches one pixel outside the tile on every side. This makes the input region two pixels larger in each spatial dimension. The general expression for the required input size is: input tile $=$ output tile $+\, R - 1$. The input region for this kernel becomes: $16 + 3 - 1 = 18$. This extra ring of pixels is called the halo, as shown in Figure~\ref{fig:p2-halo}. This means it contains input the tile needs but belongs to neighboring tiles. Both sizes are fixed as constants, as shown in Listing~\ref{lst:p2-tiled-const}.
 
+\begin{lstlisting}[style=cuda, caption={Tile constants of the shared-memory kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-tiled-const}]
+//--- M3 shared-tiled constants ---
+#define TILED_BLK 16 // threads per block dimension
+#define TILED_SH 18 // shared tile = TILED_BLK + R - 1 (16 + 3 - 1)
+\end{lstlisting}
 
 \begin{figure}[!ht]
 \centering
@@ -360,43 +366,42 @@ The naive kernel described in the previous section reads the same input values f
   \node[font=\small, align=center] at (9,9) {$16 \times 16$\\output tile};
   \draw[decorate, decoration={brace, mirror, amplitude=5pt}] (0,-0.4) -- (18,-0.4)
     node[midway, below=6pt, font=\small] {$18 = 16 + R - 1$};
-  \draw[->] (19.5,16) -- (17.6,17.4);
-  \node[anchor=west, font=\small, align=left] at (19.5,15.4)
-    {halo: one pixel on each side,\\zero where it falls outside the image};
-  \draw[->] (-1.5,19.5) -- (0.5,17.6);
-  \node[anchor=south east, font=\small, align=right] at (-1.0,19.4)
+  \draw[->] (19.5,17.5) -- (17.6,17.5);
+  \node[anchor=west, font=\small, align=left] at (19.5,17.5)
+    {halo: one pixel on each side,\\zero outside the image};
+  \draw[->] (0.5,20.2) -- (0.5,17.6);
+  \node[anchor=south west, font=\small] at (0,20.2)
     {local $(0,0)$ = image $(\mathit{out\_start}-1,\ \mathit{out\_start}-1)$};
 \end{tikzpicture}
 \caption{The shared-memory tile of one block: the $16 \times 16$ output tile (shaded) and the
 one-pixel halo around it, giving an $18 \times 18$ region loaded per channel.}
 \label{fig:p2-halo}
 \end{figure}
-
-\begin{lstlisting}[style=cuda, caption={Tile constants of the shared-memory kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-tiled-const}]
-//--- M3 shared-tiled constants ---
-#define TILED_BLK 16 // threads per block dimension
-#define TILED_SH 18 // shared tile = TILED_BLK + R - 1 (16 + 3 - 1)
-\end{lstlisting}
+\FloatBarrier
 
 % [WRITE: two coordinate systems + load --- one cell has a local name (0..17 inside the
 %  tile) and an image name (can be -1 in the halo); image = out_start - pad + local;
 %  grid-stride loop: 256 threads fill 324 cells, the first 68 load two; out-of-image
 %  cells written as 0, so padding is handled once, at load time.]
+Each block needs to copy its input region into an $18 \times 18$ shared-memory tile. Every cell of this tile can be identified in two ways. The first is by its row and column inside the tile, stored in \code{local\_row} and \code{local\_col}, which range from 0 to 17, and by its row and column in the input image, stored in \code{ih} and \code{iw}, which indicate where its value is read from. The bridge is the \code{out\_row\_start} and \code{out\_col\_start} variables, which mark where the block's outputs start in the image. So \code{ih} is calculated as \code{ih = out\_row\_start - pad + local\_row}, and the same applies to the columns. For the block at the top border, this gives $ih = -1$, which is a non-existent row whose cells are filled with zeroes; this is how the padding is handled once, during the copy. Because the tile has 324 cells but the block has only 256 threads, some threads (the first 68) fill two tile cells.
 
 % [WRITE: one channel at a time --- all channels at once at layer 3 would need
 %  18*18*32*4 = 41,472 B (about 40.5 KiB), almost twice the 21.3 KiB budget of
 %  Section~\ref{sec:p2-model}; one channel needs 1,296 B; cost: the tile is reloaded for
 %  every channel.]
+Holding all input channels in shared memory at the same time would exceed the budget at layer 3 because it would need $18 \times 18 \times 32 \times 4 = 41{,}472$ bytes, about 40.5 KiB. That is almost twice the per-block budget introduced in Section~\ref{sec:p2-model}. This is why the kernel loops over the channels and copies only one $18 \times 18$ tile into shared memory, adding each channel's contribution to the register. This comes at the cost of loading the tile $C$ times and needing synchronization after each load.
 
 % [WRITE: two barriers --- __syncthreads() after the load (tile complete before anyone
 %  reads) and after the compute (everyone done before the next channel overwrites it):
 %  2C barriers per block; both OUTSIDE the bounds guard, because every thread must reach
 %  a barrier or the others wait forever (deadlock); so no early return here, the guard
 %  wraps only the compute and the store.]
+The synchronization is performed with \code{\_\_syncthreads()}. Since the same buffer is reused for every channel, the kernel needs two barriers. The first runs after the load, ensuring the whole tile loads successfully before any thread reads from it. The second runs after the compute, ensuring every thread has finished reading before any thread overwrites the tile with the next channel. Both calls should be outside the bounds guard to avoid a deadlock because the \code{\_\_syncthreads()} call waits until every thread of the block arrives; if one exits early, the others would wait for it forever. This is why this kernel, unlike the naive one, avoids early returns, and even threads without an output help with the load.
 
 % [WRITE: clean read --- shared index (threadIdx.y + r, threadIdx.x + s): the +pad of the
 %  halo and the -pad of the filter offset cancel; the inner loop needs no bounds check,
 %  unlike the naive kernel (Listing~\ref{lst:p2-tiled}).]
+In the loop responsible for the computing, each thread reads from the shared memory with \code{tile[(threadIdx.y + r) * TILED\_SH + (threadIdx.x + s)]}  with no bounds check. The halo occupies the tile's zero row and column, so each thread’s output pixel sits one position further in at \code{(threadIdx.y + 1, threadIdx.x + 1)}; this is the $+\mathit{pad}$ indexing.  Because the $3 \times 3$ filter window is centered on that output pixel, the kernel must read one row and one column earlier, at $(r-1,\ s-1)$. This is $-\mathit{pad}$, so the two cancel out, leaving the \code{threadIdx + (r, s)} indexing. The bounds guard is not needed because the smallest possible index is zero and the largest is $15 + 2 = 17$, always inside the tile. The positions outside the image lie in the halo and already hold zero from the load, so the image-border check runs only in the load, once per tile cell.
 
 \begin{lstlisting}[style=cuda, caption={The shared-memory tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-tiled}]
 __global__ void conv_forward_tiled_kernel(const float* __restrict__ input, const float* __restrict__ filter,
@@ -476,6 +481,7 @@ __global__ void conv_forward_tiled_kernel(const float* __restrict__ input, const
 %  no spills: far below the 170-register and 21.3 KiB budgets; what is still missing
 %  (each shared value read once per thread that needs it) is the subject of
 %  Section~\ref{sec:p2-regtiled}.]
+This kernel launches with the same shape as the naive kernel, but it doesn't hardcode values; instead, it uses the constants. The thread block size is $16 \times 16$ and the grid is ceiling-divided as shown in Listing~\ref{lst:p2-tiled-launch}. The kernel uses 61 registers, $1{,}296$ bytes of shared memory, and no spills, which are comfortably within the budget introduced in Section~\ref{sec:p2-model}. The remaining repetition is that each value in shared memory is still read separately by every thread that needs it, and every weight is loaded once per output. The next kernel will try to move that reused data into more registers.
 
 \needspace{9\baselineskip}
 \begin{lstlisting}[style=cuda, caption={Launcher of the shared-memory tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-tiled-launch}]
@@ -487,3 +493,162 @@ void launch_conv_tiled(const float* d_input, const float* d_filter, float* d_out
     conv_forward_tiled_kernel<<<grid, block>>>(d_input, d_filter, d_output, d);
 }
 \end{lstlisting}
+
+\section{Register-Tiled Kernel}
+\label{sec:p2-regtiled}
+
+% [WRITE: intro --- what the tiled kernel still repeats: each shared value is read
+%  separately by every thread that needs it, and every weight is loaded once per output;
+%  register tiling: each thread computes a 2x2 block of outputs and keeps its four
+%  accumulators in registers; this is the T4 level of Lopes~\cite{lopes2026open}
+%  (Figure~\ref{fig:p2-tiles}); technique guided by cuDconv~\cite{lopes2026open}; 2x2 tile, indexing and variables own.]
+
+% [WRITE: geometry --- constants (Listing~\ref{lst:p2-regtiled-const}): 2x2 outputs per
+%  thread, still a 16x16 thread block, so one block now covers a 32x32 output tile; the
+%  shared tile grows to 34x34 (32 + R - 1) = 4,624 B; load loop identical to the tiled
+%  kernel with REG_SH: 1,156 cells, 256 threads, the first 132 load five cells, the
+%  rest four.]
+
+\begin{lstlisting}[style=cuda, caption={Tile constants of the register-tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-regtiled-const}]
+//--- M4 register tiled constants ---
+#define REG_TPT 2 // outputs per thread, per dimension (2x2 block)
+#define REG_BLK 16 // threads per block dimension
+#define REG_OUT 32 // output tile per block = REG_BLK * REG_TPT
+#define REG_SH 34 // shared tile = REG_OUT + R - 1 (32 + 3 - 1)
+\end{lstlisting}
+
+% [WRITE: two starting points --- out_row_start = blockIdx.y * REG_OUT: where the BLOCK's
+%  tile starts, same for all threads, used for the load; base_row = out_row_start +
+%  threadIdx.y * REG_TPT: where THIS thread's 2x2 block starts, used for the writes.]
+
+% [WRITE: compute --- one 3x3 loop, four accumulators; the weight is read once per (r,s)
+%  and used for all four outputs, so weight loads per output fall by 4x; the four shared
+%  reads are offset by +0/+1 and need no bounds check, same cancellation as
+%  Section~\ref{sec:p2-tiled}; in the compiled code (SASS) the two neighbouring reads of
+%  each row are merged into one 64-bit shared load (LDS.64): 2 loads per (r,s) instead
+%  of 4; reuse of inputs across filter positions appears only in unrolled paths for
+%  longer filters, because R and S are run-time values --- Lopes uses compile-time sizes
+%  for this reason~\cite{lopes2026open}.]
+
+% [WRITE: writes --- the compute runs for every thread (reads stay inside the halo-padded
+%  tile); each of the four writes is guarded separately, because a thread's 2x2 block can
+%  straddle the image edge (Listing~\ref{lst:p2-regtiled}).]
+
+\begin{lstlisting}[style=cuda, caption={The register-tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-regtiled}]
+__global__ void conv_forward_regtiled_kernel(const float* __restrict__ input, const float* __restrict__ filter,
+                                             float* __restrict__ output, ConvDims d){
+
+    int flat_id = threadIdx.y * REG_BLK + threadIdx.x;
+
+    // base output position of THIS thread's 2x2 block (in image coords)
+    int base_row = blockIdx.y * REG_OUT + threadIdx.y * REG_TPT;
+    int base_col = blockIdx.x * REG_OUT + threadIdx.x * REG_TPT;
+
+    int n = blockIdx.z / d.K;
+    int k = blockIdx.z % d.K;
+
+    //where the block's shared tile starts(in image coords), same for all threads
+    int out_row_start = blockIdx.y * REG_OUT;
+    int out_col_start = blockIdx.x * REG_OUT;
+
+    //four accumulators for the 2x2 output block
+    float acc00 = 0.0f;
+    float acc01 = 0.0f;
+    float acc10 = 0.0f;
+    float acc11 = 0.0f;
+
+    __shared__ float tile[REG_SH * REG_SH];
+
+    for(int c = 0; c < d.C; c++){
+        
+        
+        for(int idx = flat_id; idx < REG_SH * REG_SH; idx+= REG_BLK * REG_BLK){
+
+            int local_row = idx / REG_SH;
+            int local_col = idx % REG_SH;
+
+            int ih = out_row_start - d.pad + local_row;
+            int iw = out_col_start -d.pad + local_col;
+
+            if(ih >= 0 && ih < d.H && iw >= 0 && iw < d.W){
+                tile[idx] = input[((n * d.C + c) * d.H + ih) * d.W + iw];
+            }else{
+                tile[idx] = 0.0f;
+            }
+        }
+
+        __syncthreads();
+
+        for(int r = 0; r < d.R; r++){
+            for(int s = 0; s < d.S; s++){
+                //The weight is the same for every accumulator
+                float w_val = filter[((k * d.C + c) * d.R + r) * d.S + s];
+
+                // the four accumulator for the 2x2 output of each thread
+                acc00 += tile[(threadIdx.y*2 + 0 + r) * REG_SH + (threadIdx.x*2 + 0 + s)] * w_val;
+                acc01 += tile[(threadIdx.y*2 + 0 + r) * REG_SH + (threadIdx.x*2 + 1 + s)] * w_val;
+                acc10 += tile[(threadIdx.y*2 + 1 + r) * REG_SH + (threadIdx.x*2 + 0 + s)] * w_val;
+                acc11 += tile[(threadIdx.y*2 + 1 + r) * REG_SH + (threadIdx.x*2 + 1 + s)] * w_val;
+            }
+        }
+
+        __syncthreads();
+
+    }
+
+    //output (0,0) -> (base_row + 0, base_col + 0)
+    if(base_row + 0 < d.H && base_col + 0 < d.W){
+        output[((n * d.K + k) * d.H + (base_row + 0)) * d.W + (base_col + 0)] = acc00;
+    }
+
+    if(base_row + 0 < d.H && base_col + 1 < d.W){
+        output[((n * d.K + k) * d.H + (base_row + 0)) * d.W + (base_col + 1)] = acc01;
+    }
+
+    if(base_row + 1 < d.H && base_col + 0 < d.W){
+        output[((n * d.K + k) * d.H + (base_row + 1)) * d.W + (base_col + 0)] = acc10;
+    }
+
+    if(base_row + 1 < d.H && base_col + 1 < d.W){
+        output[((n * d.K + k) * d.H + (base_row + 1)) * d.W + (base_col + 1)] = acc11;
+    }
+}
+\end{lstlisting}
+
+% [WRITE: launch --- block stays REG_BLK x REG_BLK, grid divides by REG_OUT (each block
+%  covers 32 outputs per side) (Listing~\ref{lst:p2-regtiled-launch}); with 32x32 tiles,
+%  L2 (16x16 output) keeps 8x8 = 64 of 256 threads busy (75% idle) and L3 (8x8) only
+%  4x4 = 16 (94% idle); the effect on run time is in Chapter~\ref{ch:results}.]
+
+\needspace{8\baselineskip}
+\begin{lstlisting}[style=cuda, caption={Launcher of the register-tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-regtiled-launch}]
+void launch_conv_regtiled(const float* d_input, const float* d_filter, float* d_output, const ConvDims& d){
+    dim3 block(REG_BLK, REG_BLK);
+    dim3 grid((d.W + REG_OUT - 1) / REG_OUT, (d.H + REG_OUT - 1) / REG_OUT, d.N * d.K); // ceil(W / 32)
+
+    conv_forward_regtiled_kernel<<<grid, block>>>(d_input, d_filter, d_output, d);
+}
+\end{lstlisting}
+
+% [WRITE: resources + verification --- Table~\ref{tab:p2-resources}: registers barely rise
+%  (61 -> 64), shared memory 4,624 B, no spills, all within the budgets of
+%  Section~\ref{sec:p2-model}; all three kernels match cuDNN exactly (max abs diff 0)
+%  on all 1,835,008 output elements of the three layers; timings in
+%  Chapter~\ref{ch:results}.]
+
+\begin{table}[!ht]
+\centering
+\caption{Resources (\code{ptxas}, \code{sm\_75}) and verification of the three kernels. Verification covers all
+three layers, 1{,}835{,}008 output elements in total, against cuDNN pinned to IMPLICIT\_PRECOMP\_GEMM.}
+\label{tab:p2-resources}
+\begin{tabular}{lccccc}
+\toprule
+Kernel & Level & Registers & Shared memory & Spills & Max abs diff \\
+\midrule
+Naive          & ---    & 33 & 0 B           & 0 & 0.0 \\
+Tiled          & T1     & 61 & 1{,}296 B     & 0 & 0.0 \\
+Register-tiled & T1+T4  & 64 & 4{,}624 B     & 0 & 0.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\FloatBarrier
