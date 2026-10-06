@@ -148,6 +148,24 @@
   langid = {english}
 }
 
+@misc{jia2019dissecting,
+  title = {Dissecting the {{NVidia Turing T4 GPU}} via {{Microbenchmarking}}},
+  author = {Jia, Zhe and Maggioni, Marco and Smith, Jeffrey and Scarpazza, Daniele Paolo},
+  year = 2019,
+  month = mar,
+  number = {arXiv:1903.07486},
+  eprint = {1903.07486},
+  primaryclass = {cs.DC},
+  publisher = {arXiv},
+  doi = {10.48550/arXiv.1903.07486},
+  url = {http://arxiv.org/abs/1903.07486},
+  urldate = {2026-10-06},
+  abstract = {In 2019, the rapid rate at which GPU manufacturers refresh their designs, coupled with their reluctance to disclose microarchitectural details, is still a hurdle for those software designers who want to extract the highest possible performance. Last year, these very reasons motivated us to dissect the Volta GPU architecture using microbenchmarks. The introduction in August 2018 of Turing, NVidia's latest architecture, pressed us to update our study. In this report, we examine Turing and compare it quantitatively against previous NVidia GPU generations. Specifically, we study the T4 GPU: a low-power board aiming at inference applications. We describe its improvements against its inference-oriented predecessor: the P4 GPU based on the Pascal architecture. Both T4 and P4 GPUs achieve significantly higher frequency-per-Watt figures than their full-size counterparts. We study the performance of the T4's TensorCores, finding a much higher throughput on low-precision operands than on the P4 GPU. We reveal that Turing introduces new instructions that express matrix math more succinctly. We map Turing's instruction space, finding the same encoding as Volta, and additional instructions. We reveal that the Turing TU104 chip has the same memory hierarchy depth as the Volta GV100; cache levels sizes on the TU104 are frequently twice as large as those found on the Pascal GP104. We benchmark each constituent of the T4 memory hierarchy and find substantial overall performance improvements over its P4 predecessor. We studied how clock throttling affects compute-intensive workloads that hit power or thermal limits. Many of our findings are novel, published here for the first time. All of them can guide high-performance software developers get closer to the GPU's peak performance.},
+  archiveprefix = {arXiv},
+  keywords = {Computer Science - Distributed Parallel and Cluster Computing},
+  file = {/home/user/Zotero/storage/D3HF2IGG/Jia et al. - 2019 - Dissecting the NVidia Turing T4 GPU via Microbenchmarking.pdf;/home/user/Zotero/storage/JVIPI59X/1903.html}
+}
+
 @techreport{krizhevsky2009learning,
   title = {Learning {{Multiple Layers}} of {{Features}} from {{Tiny Images}}},
   author = {Krizhevsky, Alex},
@@ -218,6 +236,21 @@
   url = {https://www.nature.com/articles/nature14539},
   urldate = {2026-09-03},
   langid = {english}
+}
+
+@inproceedings{li2016performance,
+  title = {Performance {{Analysis}} of {{GPU-Based Convolutional Neural Networks}}},
+  booktitle = {2016 45th {{International Conference}} on {{Parallel Processing}} ({{ICPP}})},
+  author = {Li, Xiaqing and Zhang, Guangyan and Huang, H. Howie and Wang, Zhufan and Zheng, Weimin},
+  year = 2016,
+  month = aug,
+  pages = {67--76},
+  publisher = {IEEE},
+  address = {Philadelphia, PA, USA},
+  doi = {10.1109/ICPP.2016.15},
+  url = {http://ieeexplore.ieee.org/document/7573804/},
+  urldate = {2026-10-06},
+  isbn = {978-1-5090-2823-8}
 }
 
 @article{lopes2026open,
@@ -394,6 +427,23 @@
   archiveprefix = {arXiv},
   keywords = {Computer Science - Computer Vision and Pattern Recognition},
   file = {/home/user/Zotero/storage/PF2X4N58/Simonyan and Zisserman - 2015 - Very Deep Convolutional Networks for Large-Scale Image Recognition.pdf;/home/user/Zotero/storage/9JBEWUUQ/1409.html}
+}
+
+@inproceedings{wang2019unified,
+  title = {A {{Unified Optimization Approach}} for {{CNN Model Inference}} on {{Integrated GPUs}}},
+  booktitle = {Proceedings of the 48th {{International Conference}} on {{Parallel Processing}}},
+  author = {Wang, Leyuan and Chen, Zhi and Liu, Yizhi and Wang, Yao and Zheng, Lianmin and Li, Mu and Wang, Yida},
+  year = 2019,
+  month = aug,
+  pages = {1--10},
+  publisher = {ACM},
+  address = {Kyoto, Japan},
+  doi = {10.1145/3337821.3337839},
+  url = {https://dl.acm.org/doi/10.1145/3337821.3337839},
+  urldate = {2026-10-06},
+  isbn = {978-1-4503-6295-5},
+  langid = {english},
+  file = {/home/user/Zotero/storage/3IX4CT2S/Wang et al. - 2019 - A Unified Optimization Approach for CNN Model Inference on Integrated GPUs.pdf}
 }
 
 @article{williams2009roofline,

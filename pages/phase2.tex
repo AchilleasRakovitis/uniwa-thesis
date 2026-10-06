@@ -502,12 +502,14 @@ void launch_conv_tiled(const float* d_input, const float* d_filter, float* d_out
 %  register tiling: each thread computes a 2x2 block of outputs and keeps its four
 %  accumulators in registers; this is the T4 level of Lopes~\cite{lopes2026open}
 %  (Figure~\ref{fig:p2-tiles}); technique guided by cuDconv~\cite{lopes2026open}; 2x2 tile, indexing and variables own.]
+The tiled shared-memory kernel introduced in the previous section removed the repeated global-memory reads, but two kinds of repetition remained. Every value loaded into shared memory is still read many times, separately, by every thread that needs it, and each weight is loaded again for every output. The register-tiled kernel described in this section assigns each thread a $2 \times 2$ output block to compute instead of a single element. This approach keeps all four running sums in registers, which are even faster than shared memory. Since neighboring output elements share the same weights, one thread can reuse each weight it reads across its $2 \times 2$ block rather than a single element. In the hierarchy of Figure~\ref{fig:p2-tiles}~\cite{lopes2026open}, this is the T4 level: a small tile of work per thread. The technique was guided by Lopes's published code; the $2 \times 2$ tile, the indexing and the variables are this thesis's own.
 
 % [WRITE: geometry --- constants (Listing~\ref{lst:p2-regtiled-const}): 2x2 outputs per
 %  thread, still a 16x16 thread block, so one block now covers a 32x32 output tile; the
 %  shared tile grows to 34x34 (32 + R - 1) = 4,624 B; load loop identical to the tiled
 %  kernel with REG_SH: 1,156 cells, 256 threads, the first 132 load five cells, the
 %  rest four.]
+As in the previous kernel, constants are defined with values describing the shape, as shown in Listing~\ref{lst:p2-regtiled-const}. Each thread block remains $16 \times 16$, meaning it contains $256$ threads; each thread now computes $2 \times 2$ outputs, so one block covers a $32 \times 32$ output tile. This is now four times the area of the previous two kernels. Adding the halo, the shared tile becomes $34 \times 34$ because of the expression: output tile $+\, R - 1 = 32 + 3 - 1$, giving $34 \times 34 = 1{,}156$ floats or $4{,}624$ bytes. Loading works the same way as in the tiled kernel, but with the new size. The tile has $34 \times 34$, $1{,}156$ elements assigned to 256 threads, meaning that the first 132 threads load five cells and the rest load four.
 
 \begin{lstlisting}[style=cuda, caption={Tile constants of the register-tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-regtiled-const}]
 //--- M4 register tiled constants ---
@@ -520,6 +522,7 @@ void launch_conv_tiled(const float* d_input, const float* d_filter, float* d_out
 % [WRITE: two starting points --- out_row_start = blockIdx.y * REG_OUT: where the BLOCK's
 %  tile starts, same for all threads, used for the load; base_row = out_row_start +
 %  threadIdx.y * REG_TPT: where THIS thread's 2x2 block starts, used for the writes.]
+Since the block and the thread no longer cover the same area, two positions are now needed for mapping. First, \code{out\_row\_start = blockIdx.y * REG\_OUT} is where the block’s output tile begins. All threads use it to load the shared tile. Second, \code{base\_row = blockIdx.y * REG\_OUT + threadIdx.y * REG\_TPT} is where the thread’s $2 \times 2$ output block begins. It is the block’s start plus the thread’s position inside the block, with two outputs per thread in each dimension. It differs for every thread and is used for writing. 
 
 % [WRITE: compute --- one 3x3 loop, four accumulators; the weight is read once per (r,s)
 %  and used for all four outputs, so weight loads per output fall by 4x; the four shared
@@ -529,10 +532,12 @@ void launch_conv_tiled(const float* d_input, const float* d_filter, float* d_out
 %  of 4; reuse of inputs across filter positions appears only in unrolled paths for
 %  longer filters, because R and S are run-time values --- Lopes uses compile-time sizes
 %  for this reason~\cite{lopes2026open}.]
+Because one thread computes 4 output elements, a single $3 \times 3$ loop uses four accumulator variables to compute them. The weight is the same for all four outputs at every filter position $(r, s)$ because it depends only on $r$ and $s$. So the weight can be read once and multiplied into all four accumulators, cutting the weight loads per output by four. For a thread, the four input reads differ only by $+0$ or $+1$ since they read only a $2 \times 2$ block, and like the tiled kernel, they do not need a bounds check because the halo and the filter offset cancel each other. The compiled machine code shows that two neighboring reads of each row are merged into one 64-bit shared-memory load, so each filter position costs two loads instead of four. Lopes makes the filter size a compile-time constant~\cite{lopes2026open}, allowing the compiler to unroll the filter loop and keep input values in registers from one filter position to the next, avoiding re-reads. For this thesis’s kernel, the filter size is passed at runtime through \code{ConvDims}, so for the $3 \times 3$ filter, this reuse does not occur; only weight reuse and the merged loads remain.
 
 % [WRITE: writes --- the compute runs for every thread (reads stay inside the halo-padded
 %  tile); each of the four writes is guarded separately, because a thread's 2x2 block can
 %  straddle the image edge (Listing~\ref{lst:p2-regtiled}).]
+Every thread runs the full compute with correct $r$, $s$, and $+0$ and $+1$ mapping safely because its reads always stay inside the zero-padded tile. To write each of the four results to the output, each of the four write processes has its own bounds guard, since a thread’s $2 \times 2$ block can hit the edge of the image, meaning some of its outputs may be in bounds and others outside. Listing ~\ref{lst:p2-regtiled} shows the full code snippet of the kernel.
 
 \begin{lstlisting}[style=cuda, caption={The register-tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-regtiled}]
 __global__ void conv_forward_regtiled_kernel(const float* __restrict__ input, const float* __restrict__ filter,
@@ -619,6 +624,7 @@ __global__ void conv_forward_regtiled_kernel(const float* __restrict__ input, co
 %  covers 32 outputs per side) (Listing~\ref{lst:p2-regtiled-launch}); with 32x32 tiles,
 %  L2 (16x16 output) keeps 8x8 = 64 of 256 threads busy (75% idle) and L3 (8x8) only
 %  4x4 = 16 (94% idle); the effect on run time is in Chapter~\ref{ch:results}.]
+The thread block size, as in the previous two kernels, stays $16 \times 16$, but the grid now divides by $32$ instead of $16$ since each block now covers twice as much for the output. Listing~\ref{lst:p2-regtiled-launch} illustrates this. The new tile size of $32$ perfectly suits the layer 1 $32 \times 32$ output. For layer 2 ($16 \times 16$), only $64$ of the $256$ threads produce outputs, with $75\%$ remaining idle. Finally, for layer 3 ($8 \times 8$), only $16$ perform work, so $ 94\%$ of them remain idle. The way this affects run time will be covered in the next Chapter.
 
 \needspace{8\baselineskip}
 \begin{lstlisting}[style=cuda, caption={Launcher of the register-tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-regtiled-launch}]
@@ -635,6 +641,7 @@ void launch_conv_regtiled(const float* d_input, const float* d_filter, float* d_
 %  Section~\ref{sec:p2-model}; all three kernels match cuDNN exactly (max abs diff 0)
 %  on all 1,835,008 output elements of the three layers; timings in
 %  Chapter~\ref{ch:results}.]
+The register count rises from $61$ to $64$ for this kernel compared to the previous one. The shared memory used is $4{,}624$ bytes, and no spills occur, meaning the extra reuse costs practically nothing in resources and stays comfortably within the budgets of Section~\ref{sec:p2-model}. Table~\ref{tab:p2-resources} collects the three kernels information up to this point.
 
 \begin{table}[!ht]
 \centering
