@@ -16,18 +16,19 @@ This chapter presents the thesis results and findings in two parts. The first pa
 %  epoch, average training loss and accuracy on 9,984 CIFAR-10 test images
 %  \cite{krizhevsky2009learning}. Figure~\ref{fig:r-training} shows both.
 %  Accuracy is a correctness signal here, not the thesis contribution.]
-The network’s training process follows the same configuration described in Chapter~\ref{ch:phase1}. After each epoch, two results are recorded. The first is the accuracy on $9{,}984$ test images that the network has not seen before, and the second is the average training loss over the $781$ batches. Figure~\ref{fig:r-training} plots both against each epoch. Maximizing the accuracy is not the goal of the thesis, but it is measured to confirm a correct and stable forward pass, backward pass, and update step on real data.
+The network’s training process follows the same configuration described in Chapter~\ref{ch:phase1}. After each epoch, two results are recorded. The first is the accuracy on $9{,}984$ test images~\cite{krizhevsky2009learning} that the network has not seen before, and the second is the average training loss over the $781$ batches. Figure~\ref{fig:r-training} plots both against each epoch. Maximizing the accuracy is not the goal of the thesis, but it is measured to confirm a correct and stable forward pass, backward pass, and update step on real data.
 
 % [WRITE: shape of the curves. Most learning happens early: 38.65% after the
 %  first epoch, 57.70% by epoch 4, then the gains shrink. The loss falls at
 %  every epoch, from 1.894 to 0.643, with no reversals.]
-
+Learning is faster at the start. After the first epoch, the network already classifies $38.65\%$ of the test images correctly, almost four times better than random guessing (10\%), and by epoch 4 (0 being the first), the network’s accuracy reaches $57.70\%$. After that, each epoch adds less because the network has already learned the easy structure in the data. The loss continues to decrease each epoch from $1.894$ to $0.643$, confirming that a learning rate of $0.01$ is stable for the full dataset.
 
 % [WRITE: overfitting. Peak 66.87% at epoch 17. After it the loss keeps
 %  falling (0.702 -> 0.643) while accuracy stops improving (66.49%, 66.79%):
 %  the network starts fitting the training images rather than general
 %  features \cite{goodfellow2016deep}. No augmentation, weight decay or
 %  early stopping is used, by design (scope).]
+The test accuracy peaks at epoch 17 at $66.87\%$. For the remaining epochs, the loss continues to drop from $0.702$ to $0.643$, while accuracy stops improving ($66.49\%$ and $66.79\%$). The network is now fitting training-image details that do not generalize, meaning overfitting has started. Techniques to improve accuracy by delaying overfitting, such as augmentation, weight decay, or early stopping, were not used since accuracy is not the object of the study.
 
 \begin{figure}[!ht]
 	\centering
@@ -68,10 +69,11 @@ The network’s training process follows the same configuration described in Cha
 				\end{axis}
 	\end{tikzpicture}
 	\caption{Training loss (left axis) and test accuracy (right axis) of the
-	phase 1 network over 20 epochs. Accuracy peaks at epoch 17, while the
-	loss keeps falling.}
+	phase 1 network over 20 epochs, numbered from 0 as in the program
+	output. Accuracy peaks at epoch 17, while the loss keeps falling.}
 	\label{fig:r-training}
 \end{figure}
+\FloatBarrier
 
 % [WRITE: run-to-run variation. Seven runs with the same network, seeds and
 %  data order ended epoch 19 between 66.79% and 67.69%; the 67.69% and 67.47%
@@ -81,4 +83,295 @@ The network’s training process follows the same configuration described in Cha
 %  \cite{nvidia_cudnn_docs} [CONFIRM]. All runs agree within one percentage
 %  point, so every run confirms correct training; the numbers above refer to
 %  the run in Figure~\ref{fig:r-training}.]
+\needspace{3\baselineskip}
+The same configuration was trained seven times during the work, with the final accuracy ranging from $66.79\%$ to $67.69\%$, including the two runs of Section~\ref{sec:p1-pinned}. Pinning the forward algorithm later did not avoid the spread because the backward pass sums gradients with atomic additions~\cite{nvidia_cudnn_docs} whose order can change between runs. Because all runs landed within one percentage point, the training is confirmed correct, and the chapter’s numbers refer to the plotted run.
+
+\section{Benchmark Methodology}
+\label{sec:r-method}
+
+% [WRITE: what is timed. One forward convolution call, per implementation
+%  and per layer: the four custom kernels of Chapter~\ref{ch:phase2}
+%  (naive, tiled, register-tiled, outer-product), the pinned cuDNN baseline
+%  and the two Winograd references, selected through run_conv_once
+%  (Listing~\ref{lst:p2-switch}, Section~\ref{sec:p2-code}). Each layer
+%  receives its real input from a forward pass: the CIFAR-10 batch for L1,
+%  the pooled output of the previous layer for L2 and L3. Batch 64, FP32.
+%  Reference Table~\ref{tab:r-setup}.]
+The thesis benchmarks one forward convolution call, the same call the network makes in the forward pass of phase 1 with the cuDNN routine. The benchmark timing repeats seven implementations per layer: the four custom convolution CUDA kernels (naive, tiled, register-tiled, and outer-product), the pinned cuDNN baseline, and the two Winograd algorithms used only for reference. All of them go through the same dispatch function shown in Chapter~\ref{ch:phase2}. The inputs are the real CIFAR-10 data, not random numbers. This means that layer 1 receives the same batch of images for all implementations, and layers 2 and 3 receive what the previous layer produced, so every kernel works on the same accurate data. Table~\ref{tab:r-setup} holds the information of each layer and the work of one call. Layers 2 and 3 differ in shape but require the same arithmetic, about $151.0$ MFLOP each, because halving the image side cuts the pixels by four while doubling both the channel counts multiplies the work by four. This equal work on different shapes proves a useful pair later. 
+
+\begin{table}[!ht]
+	\centering
+	\small
+	\begin{tabular}{lccll r}
+		\toprule
+		\textbf{Layer} & $C \rightarrow K$ & $H \times W$ & \textbf{Output tensor} & \textbf{Input} & \textbf{MFLOP} \\
+		\midrule
+		L1 & $3 \rightarrow 16$  & $32 \times 32$ & $64 \times 16 \times 32 \times 32$ & CIFAR-10 batch & 56.6 \\
+		L2 & $16 \rightarrow 32$ & $16 \times 16$ & $64 \times 32 \times 16 \times 16$ & pooled L1 output & 151.0 \\
+		L3 & $32 \rightarrow 64$ & $8 \times 8$   & $64 \times 64 \times 8 \times 8$   & pooled L2 output & 151.0 \\
+		\bottomrule
+	\end{tabular}
+	\caption{The three benchmarked convolution layers ($N = 64$, $3 \times 3$
+		filters, padding 1). MFLOP is the work of one forward call, computed
+		with Equation~\ref{eq:r-flops}.}
+	\label{tab:r-setup}
+\end{table}
+\FloatBarrier
+
+% [WRITE: timing procedure. 20 warm-up calls are run first and not timed:
+%  the first calls pay one-time costs (module loading, cold caches, clock
+%  ramp-up). Then 100 timed calls, each one bracketed by a pair of CUDA
+%  events and synchronised, so every call is measured on its own and a
+%  distribution of 100 times is collected \cite{nvidia_cuda_bestpractices}.
+%  Reference Listing~\ref{lst:r-bench}.]
+The first calls of any GPU code are slow because the code module needs to load, caches are empty, and the GPU clock needs to warm up. That is why the harness first runs 20 warm-up calls, which are not timed. Then it runs 100 calls, each between two CUDA events used for timing~\cite{nvidia_cuda_bestpractices}. Each call is measured on its own, without overlapping the next, resulting in a list of independent times rather than one total. Listing~\ref{lst:r-bench} shows the code responsible for this timing.
+
+\begin{lstlisting}[style=cuda, caption={Warm-up, per-call timing and metrics in \code{bench\_conv} (\code{src/benchmark.cu}).}, label={lst:r-bench}]
+    //warmup with no benchmarking
+    for(int i = 0; i < warmup; i++){
+        run_conv_once(cudnn, layer, impl, d_input, algo, ws, ws_bytes, d_out, d);
+    }
+    CHECK_CUDA(cudaDeviceSynchronize());
+
+    //Timed benchmarking after warmup
+    std::vector<float> times_ms;
+    times_ms.reserve(iters);
+
+    for(int i = 0; i < iters; i++){
+        CHECK_CUDA(cudaEventRecord(start));
+        run_conv_once(cudnn, layer, impl, d_input, algo, ws, ws_bytes, d_out, d);
+        CHECK_CUDA(cudaEventRecord(stop));
+        CHECK_CUDA(cudaEventSynchronize(stop));
+
+        float ms = 0.0f;
+        CHECK_CUDA(cudaEventElapsedTime(&ms, start, stop));
+        times_ms.push_back(ms);
+    }
+
+    //Median and min calculation
+    std::sort(times_ms.begin(), times_ms.end());
+    double ms_min = times_ms.front();
+    double ms_median = times_ms[iters / 2];
+    
+    //Flops and rates
+    double flops = 2.0 * d.N * d.K * d.H * d.W * d.C* d.R * d.S;
+    double gflops = flops / (ms_median / 1000.0) / 1e9;
+    double pct = gflops / 16300.0 * 100.0; //TITAN RTX fp32 peak
+\end{lstlisting}
+
+% [WRITE: median, not mean. The 100 times are sorted; the median (middle
+%  element) is reported and the minimum is kept for reference. On a shared
+%  server a single call can be delayed by another user's job; the mean
+%  would absorb that outlier, the median does not.]
+Since the benchmark runs on the same shared server used for the implementation, heavy traffic or work by another individual can affect the timing results. This is why the $100$ time results are sorted and only the middle one is reported, with the fastest kept for reference. The median result is kept, not the mean, because one delayed calls shifts the mean noticeably but barely moves the median.
+
+% [WRITE: metrics. FLOP count of one call = 2 x N x MACs of
+%  Equation~\ref{eq:conv-macs}: each MAC is one multiplication and one
+%  addition. Throughput = FLOP / median time; utilization = throughput /
+%  FP32 peak. Peak of the TITAN RTX = 4,608 cores x 2 FLOP per FMA x
+%  1.77 GHz boost clock = 16.3 TFLOP/s.]
+Each multiply-accumulate operation consists of two floating-point operations, one multiplication and one addition. So, the FLOP count for one call is twice the MAC count of Equation~\ref{eq:conv-macs} multiplied by the batch of $64$, as summarized in Equation~\ref{eq:r-flops}. Throughput in GFLOP/s is calculated by dividing the FLOP count by the median time, and dividing that by the GPU’s peak gives the hardware utilization during the call. The peak can be calculated as follows: $4{,}608$ cores, each completing one fused multiply-add (two FLOPs per cycle), at $1.77$ GHz gives about $16{,}300$ GFLOP/s. This enables throughput comparisons across layers of different sizes.
+
+\begin{equation}
+	\text{FLOP} = 2 \cdot N \cdot K \cdot C \cdot R \cdot S \cdot H \cdot W,
+	\qquad
+	\text{GFLOP/s} = \frac{\text{FLOP}}{t_{\text{median}}},
+	\qquad
+	\%\,\text{peak} = \frac{\text{GFLOP/s}}{16{,}300}\times 100
+	\label{eq:r-flops}
+\end{equation}
+
+% [WRITE: the Winograd caveat. Winograd performs fewer multiplications than
+%  the direct count \cite{lavin2016fast}, but its throughput is computed
+%  with the same direct FLOP count, so for the two Winograd entries it is an
+%  "effective" GFLOP/s: comparable in time, not in arithmetic actually done.
+%  Their output is not verified (Section~\ref{sec:p2-code}): timing
+%  references only.]
+Winograd algorithms perform fewer FLOPs than the direct formula because they first transform small tiles of the input and the filter and then use them to do the calculations~\cite{lavin2016fast}. Although those algorithms have fewer FLOPs, the harness still divides the direct FLOP count by Winograd’s time. This way, its GFLOP/s shows how fast it would run if it did the direct amount of calculations. This is called “effective” throughput. For this thesis, the Winograd algorithm's outputs were never compared against the pinned cuDNN result, but only timed. This is why they serve only as timing references.
+
+% [WRITE: reproducibility. All seven implementations run in one program
+%  execution, and the benchmark was run twice in a row (commit ebf181f).
+%  At L1 every median agreed within 1%. At L2 and L3, six of the 21 medians
+%  differed by 7-42% (largest: naive at L3, 285.4 vs 404.0 us); both values
+%  had also appeared in earlier sessions, which suggests the shared server
+%  alternates between two states (cause not investigated). The ranking is
+%  the same in both runs except naive and tiled at L3. Both runs are
+%  therefore reported, and results are given as ranges where they differ.]
+To get the final results, all seven implementations were timed in one execution of the program and ran twice in a row in the same session to check that the results repeat. On layer 1, the two runs agree almost perfectly, within 1\% for every implementation. For layers 2 and 3, 6 of the 21 medians moved by 7--42\%, with the clearest case being the naive kernel for layer 3, which changed from $285$ $\mu$s to $404$ $\mu$s between the two runs. The fact that both appeared in earlier sessions suggests that the shared server alternates between two states and that the behavior is non-deterministic on the shared server. The cause of this behavior was not further examined. The ranking of the implementation is the same in both runs, except for the naive and tiled kernels at layer 3. This chapter therefore reports both runs.
+
+\section{Execution Time}
+\label{sec:r-time}
+
+% [WRITE: what is shown. Table~\ref{tab:r-times}: median time of every
+%  implementation on every layer, both runs. Figure~\ref{fig:r-speedup}:
+%  speed-up over the pinned baseline of the same run (run 1); above 1 means
+%  faster than the baseline.]
+Table~\ref{tab:r-times} contains the raw execution times for both runs, and Figure~\ref{fig:r-speedup} shows run 1 as speedups relative to the pinned cuDNN GEMM baseline. Each bar is the baseline time divided by the implementation time for the same layer; for example, a bar at three means three times faster, and a bar at 0.5 means twice as slow. Times are in microseconds since each call takes well under a millisecond.
+
+\begin{table}[!ht]
+	\centering
+	\small
+	\begin{tabular}{lccc}
+		\toprule
+		\textbf{Implementation} & \textbf{L1} & \textbf{L2} & \textbf{L3} \\
+		\midrule
+		cuDNN pinned (implicit GEMM) & 58.4 / 58.0   & 62.0 / 61.5   & 71.4 / 84.0 \\
+		cuDNN Winograd               & 81.9 / 81.7   & 41.3 / 47.1   & 47.2 / 47.1 \\
+		cuDNN Winograd non-fused     & 125.9 / 126.8 & 66.8 / 75.2   & 49.0 / 49.1 \\
+		\midrule
+		Naive                        & 78.0 / 78.1   & 177.8 / 177.7 & 285.4 / 404.0 \\
+		Tiled                        & 83.2 / 83.3   & 199.7 / 199.5 & 343.4 / 367.4 \\
+		Register-tiled               & 35.5 / 35.6   & 286.3 / 286.7 & 806.9 / 800.5 \\
+		Outer-product                & \textbf{17.9 / 17.9} & \textbf{29.9 / 38.8} & \textbf{43.1 / 43.0} \\
+		\bottomrule
+	\end{tabular}
+	\caption{Median time of one forward convolution call in $\mu$s, run~1 /
+		run~2. The fastest implementation of each layer is in bold.}
+	\label{tab:r-times}
+\end{table}
+
+\begin{figure}[!ht]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			ybar, bar width=5pt,
+			width=\textwidth, height=7cm,
+			symbolic x coords={L1,L2,L3}, xtick=data,
+			xticklabels={{L1 ($C=3$, $32\times32$)},{L2 ($C=16$, $16\times16$)},{L3 ($C=32$, $8\times8$)}},
+			enlarge x limits=0.25,
+			ymin=0, ymax=3.5,
+			ylabel={Speed-up over pinned cuDNN},
+			extra y ticks={1}, extra y tick labels={},
+			extra y tick style={grid=major, major grid style={dashed, black}},
+			legend style={at={(0.5,-0.15)}, anchor=north, legend columns=4, font=\small},
+			]
+			\addplot[fill=black!70, draw=black] coordinates {(L1,1.00) (L2,1.00) (L3,1.00)};
+			\addplot[fill=black!40, draw=black] coordinates {(L1,0.71) (L2,1.50) (L3,1.51)};
+			\addplot[fill=black!12, draw=black] coordinates {(L1,0.46) (L2,0.93) (L3,1.46)};
+			\addplot[fill=blue!25,  draw=black] coordinates {(L1,0.75) (L2,0.35) (L3,0.25)};
+			\addplot[fill=blue!50,  draw=black] coordinates {(L1,0.70) (L2,0.31) (L3,0.21)};
+			\addplot[fill=blue!80,  draw=black] coordinates {(L1,1.64) (L2,0.22) (L3,0.09)};
+			\addplot[fill=red!75,   draw=black] coordinates {(L1,3.26) (L2,2.07) (L3,1.66)};
+			\legend{cuDNN pinned, Winograd, Winograd non-fused, Naive, Tiled, Register-tiled, Outer-product}
+		\end{axis}
+	\end{tikzpicture}
+	\caption{Speed-up of each implementation over the pinned cuDNN baseline
+		(run~1; dashed line = 1). Grey: cuDNN algorithms; blue and red: custom
+		kernels.}
+	\label{fig:r-speedup}
+\end{figure}
+\FloatBarrier
+
+% [WRITE: the outer-product kernel. Fastest on all three layers in both
+%  runs. Over the pinned baseline: 3.2x, 1.6-2.1x, 1.7-2.0x. cuDNN's own
+%  fastest algorithm changes with the layer (pinned at L1, Winograd at L2
+%  and L3), as no single implementation is fastest for every configuration
+%  \cite{li2016performance}; against it, outer is 3.2x, 1.2-1.4x and 1.1x
+%  faster. Claim: faster than the three cuDNN algorithms measured, on these
+%  shapes; not "faster than cuDNN" (GEMM and FFT not timed; Lopes does not
+%  beat cuDNN on large layers \cite{lopes2026open}). Causes in
+%  Section~\ref{sec:r-analysis}.]
+The outer-product kernel is the fastest implementation on all three layers in both runs. It is $3.2$ times faster at L1 compared to the pinned baseline, $1.6$ to $2.1$ times faster at L2, and $1.7$ to $2.0$ times faster at L3. This means the outer-product kernel performs better than the pinned for this setup. However, this comparison does not reflect the library’s best performance, since the fastest cuDNN algorithm differs between layers. Among the three measured cuDNN algorithms, implicit GEMM is fastest at layer 1, while Winograd is fastest at layers 2 and 3. Li et al.~\cite{li2016performance} reported a similar dependence on layer configuration across multiple GPU convolution libraries. Compared with the fastest cuDNN algorithm for each layer, the outer-product kernel remains faster by $3.2$, $1.2$ to $1.4$, and approximately $1.1$ times, respectively. These results should be interpreted with caution because only three algorithms were measured, the network layers are small, and the cuDNN library is primarily optimized for larger layers, where even the Lopes~\cite{lopes2026open} paper does not outperform it. A suitable conclusion is therefore that the kernel outperforms the three measured cuDNN algorithms on these shapes, not that it outperforms cuDNN in general.
+
+% [WRITE: the earlier kernels. Only register-tiled beats the baseline, and
+%  only at L1 (1.6x, also faster than both Winograd variants there). At L2
+%  and L3 all three earlier kernels are slower than every cuDNN algorithm,
+%  register-tiled the slowest (0.22x and 0.09x). Naive and tiled swap places
+%  at L3 between the runs, so their order there is within the variation of
+%  Section~\ref{sec:r-method}.]
+Before the outer-product kernel, only the register-tiled kernel outperformed the cuDNN baseline, and only at layer 1, where it was $1.6$ times faster. At layers 2 and 3, all three earlier kernels are slower than every cuDNN algorithm. The register-tiled kernel is $0.22 \times$ at layer 2 and $0.09 \times$ at layer 3, which is more than ten times slower for layer 3. This happens because of the idle-thread effect discussed in detail in Section~\ref{sec:r-util}. The naive and tiled kernels are extremely close at layer 3, and their order flips between the two runs, so a conclusion can not be drawn.
+
+% [WRITE: naive gap grows with channels. Naive is 1.3x, 2.9x and 4.0-4.8x
+%  slower than the baseline at L1, L2, L3 (C = 3, 16, 32). From L1 to L2,
+%  cuDNN's throughput rises 2.5x and naive's barely changes: cuDNN turns the
+%  extra channels into reuse of loaded data, while naive reads its operands
+%  from global memory for every multiply-add (Section~\ref{sec:cuda-tiling}).]
+The naive kernel’s distance from cuDNN grows as the number of input channels grows. For $C = 3$ it is $1.3 \times$ slower, for $C = 16$ it is $2.9 \times$ slower and for $C = 32$ it is $4.0$--$4.8\times$ slower. The throughput numbers confirm this: from layer 1 to layer 2, cuDNN’s GFLOP/s rises $2.5 \times$ from $970$ to $2{,}436$, while the naive version barely rises from $726$ to $849$. This happens because, as the number of channels increases, cuDNN’s GEMM-based algorithm reuses each loaded value. In contrast, the naive implementation cannot because it does not use shared memory and therefore loads all values from global memory. Each extra channel adds more MACs, and each of them loads its operands again. This phenomenon is the arithmetic intensity of Section~\ref{sec:cuda-tiling} now seen with real numbers.
+\FloatBarrier
+
+\section{Throughput and Hardware Utilization}
+\label{sec:r-throughput}
+
+% [WRITE: what is shown. Figure~\ref{fig:r-gflops}: throughput of every
+%  implementation (run 1), left axis GFLOP/s, right axis % of the 16.3
+%  TFLOP/s peak (Equation~\ref{eq:r-flops}). Unlike time, throughput can be
+%  compared across layers; L2 and L3 do the same work (Table~\ref{tab:r-setup}),
+%  so their bars compare directly. Winograd bars are effective throughput
+%  (Section~\ref{sec:r-method}).]
+Figure~\ref{fig:r-speedup} compares implementations within one layer. Figure~\ref{fig:r-gflops} compares the throughput and adds two things. First, the time is turned into “how much arithmetic per second”, which can be compared across layers of different sizes. Second, the right axis turns it into a percentage of what the GPU could do in theory. Because layers 2 and 3 do the same amount of work, they are easy to compare: if a bar is higher in layer 2 than in layer 3, then that implementation finished the same work faster on the layer 2 shape. As explained in Section~\ref{sec:r-method}, the Winograd bars are effective throughput, meaning they show speed rather than the arithmetic performed.
+
+\begin{figure}[!ht]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			ybar, bar width=5pt,
+			width=\textwidth, height=7cm,
+			symbolic x coords={L1,L2,L3}, xtick=data,
+			xticklabels={{L1 ($C=3$, $32\times32$)},{L2 ($C=16$, $16\times16$)},{L3 ($C=32$, $8\times8$)}},
+			enlarge x limits=0.25,
+			ymin=0, ymax=5500,
+			ylabel={Throughput (GFLOP/s)},
+			axis y line*=left,
+			scaled y ticks=false,
+			yticklabel style={/pgf/number format/.cd, 1000 sep={,}},
+			legend style={at={(0.5,-0.15)}, anchor=north, legend columns=4, font=\small},
+			]
+			\addplot[fill=black!70, draw=black] coordinates {(L1,970)  (L2,2436) (L3,2114)};
+			\addplot[fill=black!40, draw=black] coordinates {(L1,691)  (L2,3658) (L3,3197)};
+			\addplot[fill=black!12, draw=black] coordinates {(L1,450)  (L2,2260) (L3,3082)};
+			\addplot[fill=blue!25,  draw=black] coordinates {(L1,726)  (L2,849)  (L3,529)};
+			\addplot[fill=blue!50,  draw=black] coordinates {(L1,681)  (L2,756)  (L3,440)};
+			\addplot[fill=blue!80,  draw=black] coordinates {(L1,1594) (L2,527)  (L3,187)};
+			\addplot[fill=red!75,   draw=black] coordinates {(L1,3165) (L2,5047) (L3,3503)};
+			\legend{cuDNN pinned, Winograd (effective), Winograd non-fused (effective), Naive, Tiled, Register-tiled, Outer-product}
+		\end{axis}
+		\begin{axis}[
+			width=\textwidth, height=7cm,
+			xmin=0, xmax=1,
+			ymin=0, ymax=33.74, ytick={0,10,20,30},
+			ylabel={\% of FP32 peak},
+			axis y line*=right, axis x line=none,
+			]
+		\end{axis}
+	\end{tikzpicture}
+	\caption{Throughput of each implementation (run~1). The right axis gives the
+		same values as a percentage of the 16{,}300~GFLOP/s FP32 peak. Winograd
+		values are effective throughput.}
+	\label{fig:r-gflops}
+\end{figure}
+\FloatBarrier
+
+% [WRITE: far from peak. Pinned cuDNN reaches 6.0-15.1% of peak; cuDNN's
+%  best (Winograd, effective) at most 19.7-22.4% at L2. Outer reaches
+%  19.4% at L1, 23.8-31.0% at L2 and 21.5% at L3: the highest of all
+%  implementations, yet below one third of the peak. On layers this small,
+%  no implementation keeps the GPU busy.]
+No implementation comes close to reaching the GPU’s limit, with the outer-product kernel highest everywhere at about $19$\% at layer 1, $24$--$31$\% at layer 2, and $22$\% at layer 3. The cuDNN pinned baseline uses only $6$--$15$\% of peak, while Winograd reaches about $20$--$22$\% in effective terms. Practically, the best result uses less than a third of the hardware. This happens because the layers are small and there is not enough work to keep all $4{,}608$ cores busy for long.
+
+% [WRITE: why outer peaks at L2 (interpretation, not profiled). Two limits
+%  pull in opposite directions, Table~\ref{tab:r-fill}. Work per thread =
+%  C x 9 x 16 MACs: only 432 at L1 (C = 3), so fixed costs (launch, tile
+%  loads, output writes) weigh more. Threads launched vs the 73,728 the GPU
+%  can hold (72 SMs x 1,024 \cite{nvidia_cuda_guide}): 89% at L1 but only
+%  22% at L3, where the 8x8 images leave most SMs underused. L2 sits between
+%  the two limits and gives the highest utilization.]
+
+
+\begin{table}[!ht]
+	\centering
+	\small
+	\begin{tabular}{lcccc}
+		\toprule
+		\textbf{Layer} & \textbf{Threads launched} & \textbf{\% of 73{,}728} & \textbf{MACs per thread} & \textbf{\% of peak} \\
+		\midrule
+		L1 & 65{,}536 & 89 & 432   & 19.4 \\
+		L2 & 32{,}768 & 44 & 2{,}304 & 23.8--31.0 \\
+		L3 & 16{,}384 & 22 & 4{,}608 & 21.5 \\
+		\bottomrule
+	\end{tabular}
+	\caption{Grid size and work per thread of the outer-product kernel
+		(64 threads per block, 16 outputs per thread), next to its measured
+		utilization.}
+	\label{tab:r-fill}
+\end{table}
 \FloatBarrier
