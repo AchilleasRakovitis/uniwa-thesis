@@ -1,0 +1,94 @@
+\chapter{Conclusions and Future Work}
+\label{ch:conclusions}
+
+% [WRITE: chapter intro, 1-2 sentences. Summarizes what was built, the main
+%  findings and their limits, and the directions for further work.]
+This chapter looks back and summarizes the whole thesis. It describes what was built, what the measurements showed, where the results stop being valid, and what could be done next.
+
+\section{Summary}
+\label{sec:c-summary}
+
+% [WRITE: phase 1. A complete Mini-VGG CNN for CIFAR-10 in C++/CUDA, built
+%  directly on cuDNN and cuBLAS with no framework: data pipeline, forward
+%  and backward pass, SGD, verified by gradient check and overfit test
+%  (Chapter~\ref{ch:phase1}). Peak test accuracy 66.87% at epoch 17
+%  (Section~\ref{sec:r-training}). The forward algorithm was pinned to
+%  give a stable baseline.]
+In the first phase of the thesis, a complete, trainable Mini-VGG convolutional neural network for CIFAR-10 was produced without any deep-learning framework. Every part was written in C++ and CUDA, using two CUDA libraries: cuDNN and cuBLAS. The network was checked step by step with a gradient check and an overfit test (Chapter~\ref{ch:phase1}). The network reached $66.87$\% test accuracy (Section~\ref{sec:r-training}), typical for a network of this size, which confirms that the pipeline works end-to-end. The last step in this phase was to pin the forward algorithm, turning the network into a fixed, reliable reference for the second phase.
+
+% [WRITE: phase 2. The forward convolution was replaced by four custom CUDA
+%  kernels of increasing optimization, following the tile hierarchy of
+%  Lopes \cite{lopes2026open}: naive, shared-memory tiled, register-tiled
+%  and outer-product (Chapter~\ref{ch:phase2}). All four reproduce the
+%  pinned cuDNN output exactly (maximum absolute difference 0.0) on all
+%  three layers.]
+The second phase replaced cuDNN’s forward convolution from phase 1 with four kernels written from scratch, each one a step further along the tile hierarchy Lopes described~\cite{lopes2026open}. The naive kernel computes each output directly. The tiled kernel stages inputs in shared memory. The register-tiled kernel computes a $2 \times 2$ output block per thread. Finally, the outer-product kernel tiles over channels and positions (Chapter~\ref{ch:phase2}). All kernels produce the same results as the pinned cuDNN algorithm, bit for bit, on all three layers, confirming their correctness. So, the speed benchmarks and comparisons in Chapter~\ref{ch:results} measure implementations that produce the same result.
+
+\section{Main Findings}
+\label{sec:c-findings}
+
+% [WRITE: 1 sentence lead-in, then the findings as a short list.]
+This section covers the main findings of the thesis:
+\begin{itemize}
+	% [WRITE item 1: outer-product fastest on every layer: 3.2x over the
+	%  pinned baseline at L1, 1.1-1.4x over the fastest measured cuDNN
+	%  algorithm at L2/L3 (Section~\ref{sec:r-time}). Scope: three cuDNN
+	%  algorithms, small layers.] 
+	\item 
+	The outer-product kernel is the fastest implementation on every layer. It is $3.2 \times$ faster than the pinned baseline at layer 1 and still $1.1$--$1.4\times$ faster than cuDNN’s best measured algorithm on the deeper layers. This result holds against three cuDNN algorithms on small layers, not against cuDNN in general (Section~\ref{sec:r-time}).
+	
+	% [WRITE item 2: the tile must fit the layer. Spatial tiles of fixed size
+	%  left up to 94% of threads idle on small layers; tiling channels x
+	%  positions removed idle threads and, with AI = 2 = AG, explains the
+	%  outer-product result (Section~\ref{sec:r-util}).] 
+	\item 
+	The key takeaway is that the tile must fit the layer. Square spatial tiles of a fixed size left up to $94$\% of the threads idle. The fix is to tile over output channels and positions, which removes idle threads entirely, combined with an arithmetic intensity that matches the GPU's value. The outer-product kernel does both, which is why it is by far the fastest of the four kernels (Section~\ref{sec:r-util}).
+	% [WRITE item 3: shared-memory tiling alone did not beat the naive kernel
+	%  on Turing, likely because the L1 cache already provides much of the
+	%  reuse (Section~\ref{sec:r-tiled-naive}).]
+	\item 
+	Even though the shared-memory tiling kernel should beat the naive kernel in theory, it failed to do so on this GPU, probably because Turing’s L1 cache already gives the naive kernel most of the reuse functionality the shared-memory tiling kernel implements, for free (Section~\ref{sec:r-tiled-naive}).
+	% [WRITE item 4: on layers this small every implementation stays far from
+	%  peak (at most 31%), and the best cuDNN algorithm changes with the
+	%  layer: Winograd gains with the channel count (Sections~\ref{sec:r-throughput}
+	%  and~\ref{sec:r-winograd}).]
+	\item 
+	Among all implementations, including cuDNN, no cuDNN algorithm or custom kernel reached more than about a third of the GPU’s peak on layers this small. The fastest cuDNN algorithm also changes from layer to layer, with Winograd getting stronger as the channel count grows (Sections~\ref{sec:r-throughput} and~\ref{sec:r-winograd}).
+\end{itemize}
+
+\section{Limitations}
+\label{sec:c-limits}
+
+% [WRITE: one paragraph. Only three small CIFAR-10 layers (batch 64, 3x3,
+%  FP32) on one GPU; forward pass only; three cuDNN algorithms timed, the
+%  Winograd outputs not verified; a shared server with run-to-run variation
+%  at L2/L3; the explanations in Section~\ref{sec:r-analysis} not
+%  confirmed with a profiler.]
+The implementation meets several limitations along the way. The results come from three small layers of one network, at batch $64$, with $3 \times 3$ filters and FP32, all on a single GPU. In phase 2, only the convolution part of the forward pass was replaced. Only three of cuDNN’s algorithms were timed, and the Winograd outputs were never confirmed correct, just measured for their speed. The server hosting the GPU was shared among many people at the university, and on layers 2 and 3 some timings varied by up to $42$\% between runs. The explanations in Section~\ref{sec:r-analysis} fit the numbers but were not confirmed with a profiler. These limitations do not invalidate the results; they define the conditions under which the results hold.  
+
+\section{Future Work}
+\label{sec:c-future}
+
+% [WRITE: remaining Lopes techniques. float4 vector loads, staging several
+%  input channels per barrier instead of one, the T0 split with per-tile
+%  mutexes, and the warp-level tile levels \cite{lopes2026open}.]
+The outer-product kernel, although it is the last implemented in this thesis, covers only part of Lopes's design~\cite{lopes2026open}. Several of his techniques, such as vector loads (float4), which move four values per instruction instead of one, are still missing. Furthermore, staging several input channels per barrier pair would reduce the number of synchronizations. The T0 split with per-tile mutexes and the warp-level tile levels would add further layers to this hierarchy. Each of these techniques targets reducing a cost that the current best kernel still pays.
+
+% [WRITE: compile-time sizes. Filter and tile sizes are run-time values, so
+%  the compiler cannot fully unroll the 3x3 loop or keep neighbouring
+%  inputs in registers (Chapter~\ref{ch:phase2}). Template parameters would
+%  allow both.]
+In the first three implemented custom kernels, the filter and tile sizes are passed as ordinary run-time values. This is not ideal for timing performance because the compiler does not know them when it builds the kernel, so it cannot fully unroll the $3 \times 3$ loop or decide to keep neighboring values in registers for more reuse, as the SASS inspection in Chapter~\ref{ch:phase2} showed. Making these sizes template parameters would allow both and likely improve performance further. The outer-product kernel already fixes them at compile time, but only for $3 \times 3$ filters; template parameters would extend this to other sizes.
+
+% [WRITE: generalization. A sweep over VGG and ResNet layer shapes, which
+%  would test whether Winograd overtakes the outer-product kernel at large
+%  channel counts (Section~\ref{sec:r-winograd}), and an automatic choice
+%  of tile size per layer, analytic as in Lopes or by auto-tuning
+%  \cite{wang2019unified}.]
+The three convolutional layers of the network are too few and small in size to determine how the kernels behave in general. A sweep over the larger layer shapes of VGG and ResNet would show whether Winograd overtakes the outer-product kernel at high channel counts as Section~\ref{sec:r-winograd} expects. It would also show whether a fixed $16 \times 64$ tile still fits. A natural next step is to choose the tile per layer automatically, either analytically as Lopes does~\cite{lopes2026open} or by trying many configurations and keeping the fastest, as in the auto-tuning approach of Wang et al.~\cite{wang2019unified}.
+
+% [WRITE: measurement and scope. Profiling with NVIDIA Nsight Compute to
+%  confirm the interpretations of Chapter~\ref{ch:results} and the cause of
+%  the run-to-run variation; custom kernels for the backward pass, so that
+%  training itself runs on them.]
+Profiling with tools like NVIDIA Nsight Compute could confirm or reject the interpretations of Chapter~\ref{ch:results}. A profiler could confirm whether the naive kernel’s reads really hit L1 cache, how full the GPU really is, and what caused the run-to-run variation. Finally, designing and writing custom kernels not only for the forward pass but also for the backward pass would let the network train entirely on its own code, not just run its forward pass on it.
