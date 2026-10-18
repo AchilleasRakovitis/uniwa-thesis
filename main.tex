@@ -23,6 +23,7 @@
 %  Font and spacing  (Οδηγίες: Times New Roman, 11pt, 1.5 line spacing)
 % ---------------------------------------------------------------------
 \usepackage{mathptmx}
+\IfFileExists{lgrartemisia.fd}{\DeclareFontFamilySubstitution{LGR}{ptm}{artemisia}}{}
 \usepackage{setspace}
 \onehalfspacing
 
@@ -67,6 +68,7 @@
 \usepackage{graphicx}
 \graphicspath{{figures/}{../figures/}}
 \usepackage{booktabs}
+\usepackage{array}
 \usepackage[font=small,labelfont=bf,justification=centering]{caption}
 \usepackage[edges]{forest}
 
@@ -173,11 +175,12 @@
 	
 	\input{pages/title_english}
 	\input{pages/title_greek}
+	\input{pages/committee}             % ΝΕΟ αρχείο: σελίδα επιτροπής
 	\input{pages/declaration}
 	% \input{pages/dedication}          % optional
-	\input{pages/acknowledgements}
-	\input{pages/abstract_greek}
+	\input{pages/acknowledgements}    % optional, το template δεν το έχει
 	\input{pages/abstract_english}
+	\input{pages/abstract_greek}
 	
 	\tableofcontents
 	\listoffigures

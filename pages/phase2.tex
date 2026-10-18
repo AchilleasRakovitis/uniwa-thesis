@@ -50,7 +50,7 @@ Having defined the symbols, the Lopes~\cite{lopes2026open} paper's logic is to r
 %  implements T1 and T4 with fixed sizes; T0, T2, T3 and the analytic selection are
 %  outside its scope.]
 
-Lopes organizes the computation as five nested tiles, alternating between serial and parallel levelslevels~\cite{lopes2026open}, as shown in Figure~\ref{fig:p2-tiles}:
+Lopes organizes the computation as five nested tiles, alternating between serial and parallel levels~\cite{lopes2026open}, as shown in Figure~\ref{fig:p2-tiles}:
 \begin{description}
   \item[T4] (serial) One thread computes a few neighboring outputs, keeping the values it needs on its own registers. 
   \item[T3] (parallel) The 32 threads of a warp read shared memory together, arranged so that they do not collide on the same memory banks.
@@ -104,7 +104,7 @@ levels. Shaded levels are implemented in this chapter; dashed levels are left to
 % [WRITE: pin + files --- forward algorithm pinned to IMPLICIT_PRECOMP_GEMM
 %  (Section~\ref{sec:p1-pinned}); new files conv_kernels.h/.cu; ConvDims groups the eight
 %  dimensions, passed by value so the kernel can read it (Listing~\ref{lst:p2-dims}).]
-The only change to the established phase 1 codebase is the pin from Section~\ref{sec:p1-pinned}. The new code, including the kernels, sits in four files: \code{conv\_kernels.h} and \code{conv\_kernels.cu} hold the kernels, their launcher functions, and their verification routines. The \code{benchmark.h} and \code{benchmark.cu} files hold the dispatch and the timing harness used in the next chapter. The eight dimensions of a layer that are mentioned above are grouped in the \code{ConvDims} struct shown in Listing~\ref{lst:p2-dims}. This struct is passed to each kernel by value since a host reference cannot be used on the device and the struct’s parameter count is small. New tile parameters can be added for further steps without changing every function signature.
+The only change to the established phase 1 codebase is the pin from Section~\ref{sec:p1-pinned}. The new code, including the kernels, sits in four files: \code{conv\_kernels.h} and \code{conv\_kernels.cu} hold the kernels, their launcher functions, and their verification routines. The \code{benchmark.h} and \code{benchmark.cu} files hold the dispatch and the timing harness used in Chapter~\ref{ch:results}. The eight dimensions of a layer that are mentioned above are grouped in the \code{ConvDims} struct shown in Listing~\ref{lst:p2-dims}. This struct is passed to each kernel by value since a host reference cannot be used on the device and the struct’s parameter count is small. New tile parameters can be added for further steps without changing every function signature.
 
 \needspace{12\baselineskip}
 \begin{lstlisting}[style=cuda, caption={The \code{ConvDims} struct (\code{include/conv\_kernels.h}).}, label={lst:p2-dims}]
@@ -187,7 +187,7 @@ enum ConvImpl{
 %  references only and not verified; results in Table~\ref{tab:p2-resources}.]
 Each kernel has its own verification function. This function is in \code{conv\_kernel} file and is named \code{verify*}, with the name of the kernel appended. The first part of the function follows the same pattern as the phase 1 code in Chapter~\ref{ch:phase1}. More specifically, it allocates two private device buffers, and it runs the \code{cudnnConvolutionForward} routine with the pinned algorithm into one buffer and the custom kernel into the other. Finally, it copies both results back to the host. The training pipeline is never touched because the buffers are private. The new code, shown in Listing~\ref{lst:p2-verify}, compares the results. It walks over every output element and records three things. First is the largest absolute difference and the index where it occurs; second is the largest relative difference; and finally, the number of elements above the $ 10^ {- 3} $ threshold. The index is kept for debugging purposes because a low index points to the padding, whereas an interior one points to the addressing. 
 
-A custom kernel is considered correct if the largest absolute difference is below $10^{-3}$. Exact equality is not not required, since floating-point addition is not associative and a kernel summing in a different order can change the last bits. The functions for the tiled and the register-tiled kernels are identical apart from the names. The two Winograd entries are not verified in phase 2 and are timing references only. Table~\ref{tab:p2-resources} collects the results for all kernels.
+A custom kernel is considered correct if the largest absolute difference is below $10^{-3}$. Exact equality is not required, since floating-point addition is not associative and a kernel summing in a different order can change the last bits. The functions for the tiled, register-tiled and the outer-product kernels are identical apart from the names. The two Winograd entries are not verified in phase 2 and are timing references only. Table~\ref{tab:p2-resources} collects the results for all kernels.
 
 \begin{lstlisting}[style=cuda, caption={Output comparison in \code{verify\_conv\_naive} (\code{src/conv\_kernels.cu}). The verification routines of the tiled and register-tiled kernels are identical apart from buffer and kernel names.}, label={lst:p2-verify}]
     const float threshold = 1e-3f;
@@ -624,7 +624,7 @@ __global__ void conv_forward_regtiled_kernel(const float* __restrict__ input, co
 %  covers 32 outputs per side) (Listing~\ref{lst:p2-regtiled-launch}); with 32x32 tiles,
 %  L2 (16x16 output) keeps 8x8 = 64 of 256 threads busy (75% idle) and L3 (8x8) only
 %  4x4 = 16 (94% idle); the effect on run time is in Chapter~\ref{ch:results}.]
-The thread block size, as in the previous two kernels, stays $16 \times 16$, but the grid now divides by $32$ instead of $16$ since each block now covers twice as much for the output. Listing~\ref{lst:p2-regtiled-launch} illustrates this. The new tile size of $32$ perfectly suits the layer 1 $32 \times 32$ output. For layer 2 ($16 \times 16$), only $64$ of the $256$ threads produce outputs, with $75\%$ remaining idle. Finally, for layer 3 ($8 \times 8$), only $16$ perform work, so $ 94\%$ of them remain idle. The way this affects run time will be covered in the next Chapter.
+The thread block size, as in the previous two kernels, stays $16 \times 16$, but the grid now divides by $32$ instead of $16$ since each block now covers twice as much for the output. Listing~\ref{lst:p2-regtiled-launch} illustrates this. The new tile size of $32$ perfectly suits the layer 1 $32 \times 32$ output. For layer 2 ($16 \times 16$), only $64$ of the $256$ threads produce outputs, with $75\%$ remaining idle. Finally, for layer 3 ($8 \times 8$), only $16$ perform work, so $ 94\%$ of them remain idle. The way this affects run time is covered in Chapter~\ref{ch:results}.
 
 \needspace{8\baselineskip}
 \begin{lstlisting}[style=cuda, caption={Launcher of the register-tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-regtiled-launch}]
@@ -659,3 +659,256 @@ Register-tiled & T1+T4  & 64 & 4{,}624 B     & 0 & 0.0 \\
 \end{tabular}
 \end{table}
 \FloatBarrier
+
+\section{Outer-Product Kernel}
+\label{sec:p2-outer}
+
+% [WRITE: intro --- two lessons from the previous kernels: (1) every multiply-add still
+%  needs one value from shared memory (A_I = 1), (2) a fixed spatial tile leaves threads
+%  idle on small layers (Table~\ref{tab:p2-naive-grid}, Section~\ref{sec:p2-regtiled});
+%  this kernel sizes both the thread tile and the block tile with the rule of
+%  Lopes~\cite{lopes2026open} instead of choosing them by hand; still the T1 and T4
+%  levels of Figure~\ref{fig:p2-tiles}.]
+The earlier kernels have some limitations and problems that this kernel aims to improve to achieve better performance. First, every multiply-add operation still needs only its own value from shared memory, so shared memory, not the arithmetic units, sets the speed. Second, the block tile has a fixed size, so most threads stay idle on smaller layers. The outer-product kernel covered in the section fixes both by following Lopes~\cite{lopes2026open}. In this kernel, tile sizes follow a rule rather than being picked by hand, while still using the same two levels as before: a block tile in shared memory (T1) and a thread tile in registers (T4).
+
+\subsection{Arithmetic Intensity and Tile Sizing}
+\label{sec:p2-outer-ai}
+
+% [WRITE: the rule --- A_I = multiply-adds per value read from shared memory; A_G =
+%  M_M / L_M, multiply-adds the SM can issue per clock over shared loads it can serve per
+%  clock (32 banks); the kernel is limited by arithmetic, not shared memory, when
+%  A_I >= A_G (Eq.~\ref{eq:p2-ai})~\cite{lopes2026open}; Lopes's GPUs: 128/32 = 4;
+%  Turing: 64 FP32 units per SM~\cite{nvidia_turing_whitepaper}, so A_G = 64/32 = 2;
+%  tiled and register-tiled kernels: one shared value per multiply-add, A_I = 1 < 2.]
+$A_I$ is the arithmetic intensity, which is how many multiply-adds the kernel does for every value it reads from shared memory. $A_G$ is what the hardware needs, meaning how many multiply-adds an SM can issue per clock, divided by how many values shared memory can deliver per clock ( 32, one per bank). Lopes~\cite{lopes2026open} compares those two numbers and aims for $A_I \geq A_G$. When $A_I$ reaches $A_G$, shared memory keeps up, and the arithmetic units set the speed. For Lopes~\cite{lopes2026open}, the GPU used in his paper issues 128 multiply-adds per clock, so $A_G$ is 4. The TITAN RTX has 64 FP32 cores per SM~\cite{nvidia_turing_whitepaper}, so here $A_G$ = 64 / 32 = 2. Since the tiled and register-tiled kernels read one shared value per multiply-add, their $A_I$ is 1, half of what the GPU needs to keep its arithmetic units busy.
+
+\begin{equation}
+  A_I = \frac{\text{multiply-adds}}{\text{values read from shared memory}}
+  \;\geq\; A_G = \frac{M_M}{L_M} = \frac{64}{32} = 2
+  \label{eq:p2-ai}
+\end{equation}
+
+% [WRITE: outer product --- each thread computes 4 output channels x 4 output positions;
+%  at every (c, r, s) it reads 4 weights (one per channel) and 4 inputs (one per
+%  position) and multiplies every weight with every input: 16 multiply-adds from 8
+%  shared values, A_I = 16/8 = 2 = A_G (Figure~\ref{fig:p2-outer}); this is Lopes's
+%  outer-product thread tile (T4).]
+In this kernel, every thread computes 4 output channels $\times$ 4 output positions. At each filter position, it loads four weights (one per channel) and four inputs (one per position), then multiplies each weight by each input. For these 8 loads, 16 multiply-adds occur, giving an $A_I$ value of 2, the same as $A_G$. This improvement comes from reuse going both ways: a weight is shared by neighboring positions, and neighboring channels share an input. The previous register-tiled kernel only applied the first kind. Figure~\ref{fig:p2-outer} illustrates the new kernel's output computation logic.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[cell/.style={draw, minimum size=0.8cm, inner sep=0pt}]
+  \foreach \j in {0,...,3}
+    \node[cell, fill=teal!15, font=\small] at ({1.2+0.8*\j}, 0.9) {$x_{\j}$};
+  \foreach \i in {0,...,3}
+    \node[cell, fill=orange!25, font=\small] at (0, {-0.8*\i}) {$w_{\i}$};
+  \foreach \i in {0,...,3}
+    \foreach \j in {0,...,3}
+      \node[cell, font=\scriptsize] at ({1.2+0.8*\j}, {-0.8*\i}) {$w_{\i}x_{\j}$};
+  \node[anchor=south, font=\small] at (2.4, 1.35) {4 inputs: positions $q, \dots, q+3$};
+  \node[anchor=east, font=\small, align=right] at (-0.55, -1.2) {4 weights:\\channels\\$k, \dots, k+3$};
+  \node[anchor=north, font=\small] at (2.4, -2.95) {16 multiply-adds from 8 shared-memory values};
+\end{tikzpicture}
+\caption{The outer product computed by one thread at each filter position $(r, s)$ of input
+channel $c$: four weights times four inputs update a $4 \times 4$ block of accumulators.}
+\label{fig:p2-outer}
+\end{figure}
+
+% [WRITE: block tile from the layer shapes --- the tile covers channels x positions of one
+%  image, not a square of pixels: 16 output channels (largest number dividing K = 16, 32,
+%  64) x 64 output positions (largest dividing H*W = 1,024, 256, 64); 64 is a multiple of
+%  every W (32, 16, 8), so a block covers whole output rows (2, 4, 8 rows), and W is a
+%  multiple of 4, so a thread's 4 positions lie in one row; no thread is ever idle;
+%  16 x 4 = 64 threads per block (Listing~\ref{lst:p2-outer-const}).]
+A thread block now takes 16 output channels $\times$ 64 output positions. These numbers are ideal because they fit all three layers exactly, since the value $16$ divides the channel counts and $64$ divides the pixel counts. Moreover, the 64 positions are always whole output rows and for each thread, its positions always sit in a single row. Each thread block contains 64 threads, 16 along positions and 4 along channels.
+
+\begin{lstlisting}[style=cuda, caption={Constants of the outer-product kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-outer-const}]
+//--- M5 outer-product kernel constants ---
+#define OUTER_CH_PER_THREAD 4 // output channels per thread
+#define OUTER_POS_PER_THREAD 4 // output positions per thread
+#define OUTER_CH_PER_BLOCK 16 // output channels per block
+#define OUTER_POS_PER_BLOCK 64 // output positions per block
+#define OUTER_THREADS_CH 4 // threads along channels
+#define OUTER_THREADS_POS 16 // threads along positions 
+#define OUTER_SH_IN_MAX 256  // max input-tile floats(L1: 4 * 34 = 136)
+#define OUTER_FILTER 3  // filter height = width (launcher enforces R == S == 3)
+#define OUTER_TAPS (OUTER_FILTER * OUTER_FILTER)    // 9 taps per 3x3 filter
+\end{lstlisting}
+
+\subsection{Implementation}
+\label{sec:p2-outer-impl}
+
+% [WRITE: mapping --- grid = (H*W/64, K/16, N): x picks the group of 64 positions, y the
+%  group of 16 channels, z the image; inside the block threadIdx.x picks 4 consecutive
+%  positions and threadIdx.y 4 consecutive channels; a position is the flat index
+%  p*W + q, split back with / and % (same idea as Section~\ref{sec:p2-naive}).]
+The grid is 3-dimensional and contains one block for every group of 64 positions on its x axis, one block for every group of 16 channels on its y axis and lastly for every image on its z axis. Inside the block, \code{threadIdx.x} picks which four positions get handled by each thread and \code{threadIdx.y} picks which four channels get handled by each thread. For each position, the same trick as folding in the naive kernel is used: the position is stored as $p \times W + q$ and turned back into row and column with division and remainder.
+
+% [WRITE: shared memory --- per input channel two tiles: sh_weights, the 3x3 filters of the
+%  block's 16 channels (16 x 9), loaded from global memory once per block and
+%  channel instead of by every thread at every filter position; sh_input, the output rows plus a
+%  one-pixel halo on every side, (rows + 2) x (W + 2) = 136, 108 and 100 values at L1,
+%  L2, L3, sized for the largest (OUTER_SH_IN_MAX = 256); zero padding written at load
+%  time; total 1,600 B; one channel per pair of barriers as in Section~\ref{sec:p2-tiled}
+%  (Lopes loads several channels per barrier).]
+In the shared memory, for each input channel, each block is responsible for filling two small tiles. The first tile holds the $3 \times 3$ filters of its 16 channels. This results in all the weights being read from global memory once per channel instead of by every thread at every filter position. The second tile holds the input for the block’s output rows and a one-pixel border all around. This translates to 136, 108 and finally 100 values on all three layers, in an array sized for 256. As in the previous kernels, the zero padding is written while loading, with both tiles together being only $1{,}600$ bytes. For the channels, one at a time is loaded between two barriers. Lopes~\cite{lopes2026open} loads multiple at once.
+
+% [WRITE: compute --- filter size is a compile-time constant (OUTER_FILTER = 3), so the
+%  loops over r, s, i, j are fully unrolled and the 16 accumulators, 4 weights and 4
+%  inputs stay in registers --- the step the register-tiled kernel could not take
+%  (Section~\ref{sec:p2-regtiled}); same index cancellation of halo and filter offset,
+%  no bounds check.]
+The compute part of the kernel is where the new logic that the register-tiled kernel does not implement starts. Parameters like the filter size are fixed as compile-time constants (\code{OUTER\_FILTER = 3}), so the compiler unrolls every loop completely. All accumulator sums and the four weights combined with the four inputs stay inside registers. Because for the previous kernel, the register-tiled one, the filter size only arrived at run time, the process of unrolling did not happen. Lastly, the shared-memory index does not need a bounds check, since the border and the filter offset cancel each other out, similar to before.
+
+% [WRITE: writes and launcher --- no bounds guard on the 16 writes: every block is full by
+%  construction; instead the launcher checks the shape once and refuses any layer that
+%  would not fill every block (Listing~\ref{lst:p2-outer-launch}); all three Mini-VGG
+%  layers pass; trade-off: simpler, branch-free kernel for less generality.]
+Furthermore, because all blocks are full by construction, the $16$ writes at the end do not need a bounds check either. What is done instead is checking the layer shape once in the launcher function of the kernel and ensuring that an error occurs if a block is not full. This was successful on all three layers, with the trade-off being that the kernel is simpler and has no branches, but in exchange only accepts proper shapes like these.
+
+\begin{lstlisting}[style=cuda, caption={The outer-product kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-outer}]
+__global__ void conv_forward_outer_kernel(const float* __restrict__ input, const float* __restrict__ filter,
+                                          float* __restrict__ output, ConvDims d){
+
+    // ---- BLOCK: which image, channels, positions ----
+    int n = blockIdx.z;
+    int blk_ch_start = blockIdx.y * OUTER_CH_PER_BLOCK;
+    int blk_pos_start = blockIdx.x * OUTER_POS_PER_BLOCK;
+    int blk_out_row_count = OUTER_POS_PER_BLOCK / d.W;
+    int blk_out_row_start = blk_pos_start / d.W;
+
+    // ---- THREAD: which channels, positions ----
+    int thr_pos_start = blk_pos_start + threadIdx.x * OUTER_POS_PER_THREAD;
+    int thr_out_row = thr_pos_start / d.W;
+    int thr_out_col = thr_pos_start % d.W;
+    int thr_row_in_blk = thr_out_row - blk_out_row_start;
+    int thr_ch_start = blk_ch_start + threadIdx.y * OUTER_CH_PER_THREAD;
+
+    // ---- SHARED input tile shape (output rows/cols + halo) ----
+    int sh_in_rows =  blk_out_row_count + 2;
+    int sh_in_cols =  d.W + 2;
+
+    // ---- SHARED tiles, refilled for each input channel c ----
+    __shared__ float sh_weights[OUTER_CH_PER_BLOCK * 9]; //[16 channels][9 taps r*3+s]
+    __shared__ float sh_input[OUTER_SH_IN_MAX]; // // [sh_in_rows][sh_in_cols], flattened
+
+    // ---- 16 accumulators: acc[i][j] = channel thr_ch_start+i, position thr_pos_start+j ----
+    float acc[OUTER_CH_PER_THREAD][OUTER_POS_PER_THREAD];
+    #pragma unroll
+    for(int i = 0; i < OUTER_CH_PER_THREAD; i++){
+        #pragma unroll
+        for(int j = 0; j < OUTER_POS_PER_THREAD; j++){
+            acc[i][j] = 0.0f;
+        }
+    }
+
+    // ---- flat thread id, used by the cooperative loads (like flat_id in M3/M4) ----
+    int thr_flat_id = threadIdx.y * OUTER_THREADS_POS + threadIdx.x;
+    const int blk_thread_count = OUTER_THREADS_POS * OUTER_THREADS_CH;
+
+    // ---- reduction over input channels: one channel per pair of barriers ----
+    for(int c = 0; c < d.C; c++){
+        // (a) WEIGHTS: 3x3 filters of the 16 block channels, for input channel c
+        //     sh_weights is [16][9] flattened: idx = w_ch * 9 + w_tap
+        for(int idx  = thr_flat_id; idx < OUTER_CH_PER_BLOCK * 9; idx += blk_thread_count){
+            int w_ch = idx / 9; // which of the 16 block channels (row)
+            int w_tap = idx % 9;    // which tap r*3+s (column)
+            int k = blk_ch_start + w_ch;    // absolute output channel
+            // filter[k][c][r][s] = filter[((k*C + c)*R + r)*S + s], and r*S + s == w_tap
+            sh_weights[idx] = filter[(k * d.C + c) * OUTER_TAPS + w_tap];
+        }
+
+        // (b) INPUTS: sh_in_rows x sh_in_cols of channel c. Shared row 0 is input row
+        //     (blk_out_row_start - pad), shared col 0 is input col -pad. Out-of-image
+        //     cells are written as 0: the zero padding, done once here.
+        for(int idx = thr_flat_id; idx < sh_in_rows * sh_in_cols; idx += blk_thread_count){
+            int sh_row = idx / sh_in_cols;
+            int sh_col = idx % sh_in_cols;
+            int in_row = blk_out_row_start - d.pad + sh_row;
+            int in_col = -d.pad + sh_col;
+
+            if(in_row >= 0 && in_row < d.H && in_col >= 0 && in_col < d.W){
+                sh_input[idx] = input[((n * d.C + c) * d.H + in_row) * d.W + in_col];
+            }else{
+                sh_input[idx] = 0.0f;
+            }
+        }
+
+        __syncthreads(); // both tiles complete before anyone reads them
+
+        // (c) COMPUTE: per filter tap (r,s), one outer product per thread:
+        //     4 weights (one per channel) x 4 inputs (one per position) = 16 MADs
+        //     from 8 shared loads -> A_I = 2 = A_G.
+        #pragma unroll
+        for(int r = 0; r < OUTER_FILTER; r++){
+            #pragma unroll
+            for(int s = 0; s < OUTER_FILTER; s++){
+                float w[OUTER_CH_PER_THREAD];
+                float x[OUTER_POS_PER_THREAD];
+
+                #pragma unroll
+                for(int i  = 0; i < OUTER_CH_PER_THREAD; i++){
+                    // row = this thread's i-th channel inside the block, column = tap
+                    w[i] = sh_weights[(threadIdx.y * OUTER_CH_PER_THREAD + i) * OUTER_TAPS 
+                                      + r * OUTER_FILTER +s];
+                }
+
+                #pragma unroll
+                for(int j = 0; j < OUTER_POS_PER_THREAD; j++){
+                    // no -pad: the halo offset is built into where the tile starts
+                    x[j] = sh_input[(thr_row_in_blk + r) * sh_in_cols + (thr_out_col + j + s)];
+                }
+
+                #pragma unroll
+                for(int i = 0; i < OUTER_CH_PER_THREAD; i++){
+                    #pragma unroll
+                    for(int j = 0; j < OUTER_POS_PER_THREAD; j++){
+                        acc[i][j] += w[i] * x[j];
+                    }
+                }
+            }
+        }
+
+        __syncthreads(); // all reads done before the next c overwrites the tiles
+    }
+
+    // ---- WRITE the 16 outputs. No bounds guard: the launcher only accepts shapes
+    //      for which every block lies completely inside the output. ----
+    #pragma unroll
+    for(int i = 0; i < OUTER_CH_PER_THREAD; i++){
+        int k = thr_ch_start + i;
+        #pragma unroll
+        for(int j = 0; j < OUTER_POS_PER_THREAD; j++){
+            output[((n * d.K + k) * d.H + thr_out_row) * d.W + (thr_out_col + j)] = acc[i][j];
+        }
+    }
+}
+\end{lstlisting}
+
+\begin{lstlisting}[style=cuda, caption={Launcher of the outer-product kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-outer-launch}]
+void launch_conv_outer(const float* d_input, const float* d_filter, float* d_output, const ConvDims& d){
+    bool ok = (d.R == OUTER_FILTER && d.S == OUTER_FILTER && d.pad == 1)
+           && (d.K % OUTER_CH_PER_BLOCK == 0)                    // whole channel groups
+           && ((d.H * d.W) % OUTER_POS_PER_BLOCK == 0)           // whole position groups
+           && (OUTER_POS_PER_BLOCK % d.W == 0)                   // a block = whole output rows
+           && (d.W % OUTER_POS_PER_THREAD == 0)                  // a thread's 4 positions in one row
+           && ((OUTER_POS_PER_BLOCK / d.W + 2) * (d.W + 2) <= OUTER_SH_IN_MAX); // input tile fits
+
+    if(!ok){
+        fprintf(stderr, "launch_conv_outer: unsupported shape C=%d H=%d W=%d K=%d R=%d S=%d pad=%d\n",
+                d.C, d.H, d.W, d.K, d.R, d.S, d.pad);
+        exit(EXIT_FAILURE);
+    }
+
+    dim3 block(OUTER_THREADS_POS, OUTER_THREADS_CH);    // 16 x 4 = 64 threads
+    // groups of 64 positions, // groups of 16 channels, // one image per z
+    dim3 grid((d.H *d.W) / OUTER_POS_PER_BLOCK, d.K / OUTER_CH_PER_BLOCK, d.N);
+    conv_forward_outer_kernel<<<grid, block>>>(d_input, d_filter, d_output, d);
+}
+\end{lstlisting}
+
+% [WRITE: resources + verification --- 64 registers, 1,600 B shared memory, no spills;
+%  65,536 registers / 64 = 1,024 threads = 16 blocks of 64 per SM, the full occupancy
+%  of Turing; exact match with cuDNN on all three layers (Table~\ref{tab:p2-resources});
+%  performance in Chapter~\ref{ch:results}.]
+The kernel uses $64$ registers and $1{,}600$ bytes of shared memory, with no spills. Also, since an SM has $65{,}536$ registers, $64$ registers per thread allows $1{,}024$ threads to fit on one SM at the same time with 16 blocks of 64. This is the most a Turing SM can hold. The kernel’s output matches the cuDNN library exactly on all three layers, with the timings being reported in Chapter~\ref{ch:results}.

@@ -42,7 +42,7 @@ This section covers the main findings of the thesis:
 	%  positions removed idle threads and, with AI = 2 = AG, explains the
 	%  outer-product result (Section~\ref{sec:r-util}).] 
 	\item 
-	The key takeaway is that the tile must fit the layer. Square spatial tiles of a fixed size left up to $94$\% of the threads idle. The fix is to tile over output channels and positions, which removes idle threads entirely, combined with an arithmetic intensity that matches the GPU's value. The outer-product kernel does both, which is why it is by far the fastest of the four kernels (Section~\ref{sec:r-util}).
+	The key takeaway is that the tile must fit the layer. Square spatial tiles of a fixed size left up to $94$\% of the threads idle. The fix is to tile over output channels and positions, which removes idle threads entirely, combined with an arithmetic intensity that matches the GPU's AG value. The outer-product kernel does both, which is why it is by far the fastest of the four kernels (Section~\ref{sec:r-util}).
 	% [WRITE item 3: shared-memory tiling alone did not beat the naive kernel
 	%  on Turing, likely because the L1 cache already provides much of the
 	%  reuse (Section~\ref{sec:r-tiled-naive}).]
