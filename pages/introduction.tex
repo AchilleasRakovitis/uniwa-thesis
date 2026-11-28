@@ -72,7 +72,7 @@ Convolutional neural networks have remained relevant beyond classification appli
 %  practitioners and every major framework treat as a black box.
 %  \cite{krizhevsky2017imagenet} (AlexNet's GPU training as the enabling moment),
 %  \cite{chetlur2014cudnn} (cuDNN as the standard primitive library).]
-Massive advancements and deeper architectures, combined with training on larger data sets, resulted in enormous computational costs for training convolutional neural networks. The most cost-intensive operation is convolution by a large margin, and training large networks was not practical or worthwhile until the use of graphics processing units (GPUs), whose hardware is optimized for highly parallel computations like convolution. AlexNet’s~\cite{krizhevsky2017imagenet} implementation used a GPU for convolution. In the field of machine learning or deep learning, programmers rarely write low-level CUDA code; instead, they use higher-level frameworks that, under the hood, rely on vendor-provided libraries like NVIDIA’s cuDNN~\cite{chetlur2014cudnn}. This results in convolution becoming an idea or a black box that programmers use without really understanding it.
+Massive advancements and deeper architectures, combined with training on larger data sets, resulted in enormous computational costs for training convolutional neural networks. The most cost-intensive operation is convolution by a large margin, and training large networks was not practical or worthwhile until the use of graphics processing units (GPUs), whose hardware is optimized for highly parallel computations like convolution. AlexNet’s~\cite{krizhevsky2017imagenet} implementation used two GPUs for training. In the field of machine learning or deep learning, programmers rarely write low-level CUDA code; instead, they use higher-level frameworks that, under the hood, rely on vendor-provided libraries like NVIDIA’s cuDNN~\cite{chetlur2014cudnn}. This results in convolution becoming an idea or a black box that programmers use without really understanding it.
 
 % [WRITE — Para 2 — the black box gap (~6-7 sentences): The gap this creates —
 %  a practitioner can build and train CNNs without understanding how a convolution
@@ -101,7 +101,7 @@ This thesis aims to connect core theory and engineering ideas about CNNs, GPUs, 
 %  framework, and (b) replace the library convolution with hand-written CUDA
 %  kernels and evaluate them against the pinned library baseline for correctness
 %  and performance. Name the honest bar: understanding and measured comparison.]
-This thesis addresses the problem of implementing a complete convolutional neural network directly on the cuDNN and cuBLAS libraries and evaluating hand-written CUDA convolution kernels against the library's own convolution, used as a fixed baseline, on the two axes of correctness and performance. The convolutional neural network built for phase 1 serves as a baseline for phase 2 (Figure~\ref{fig:two-phase}), which implements custom CUDA kernels at different levels: a naive base, a tiled approach, and the Lopes~\cite{lopes2026open} approach for direct convolution. Most of phase 1 is implemented with the help of the two libraries mentioned above, along with a few small custom CUDA kernels for specific tasks such as bias addition. More information on these kernels is provided in the implementation chapters later. 
+This thesis addresses the problem of implementing a complete convolutional neural network directly on the cuDNN and cuBLAS libraries and evaluating hand-written CUDA convolution kernels against the library's own convolution, used as a fixed baseline, on the two axes of correctness and performance. The convolutional neural network built for phase 1 serves as a baseline for phase 2 (Figure~\ref{fig:two-phase}), which implements custom CUDA kernels at different levels: a naive kernel, a shared-memory tiled kernel, a register-tiled kernel, and an outer-product kernel that follows the tiling design of Lopes~\cite{lopes2026open}. Most of phase 1 is implemented with the help of the two libraries mentioned above, along with a few small custom CUDA kernels for specific tasks such as bias addition. More information on these kernels is provided in the implementation chapters later. 
 
 % [WRITE — Para 2 — Objectives (short lead-in, then itemize):]
 The thesis’s work is organized around the following objectives: 
@@ -149,7 +149,7 @@ This thesis implements and runs all experiments in a single, fixed environment o
 	\end{tabular}
 \end{table}
 
-The custom CUDA kernels implemented for phase 2 target only the convolution part of the implementation, with the rest of the processes, such as the backward pass, remaining in cuDNN. This thesis does not aim to build a new deep learning framework, nor does it try to build a new CNN architecture. It takes inspiration from the existing VGG architecture and tries to build a mini version of it tailored to this thesis's needs. Classification accuracy is likewise not the object of the study, and improving it does not add anything meaningful to the thesis goals of understanding and improving convolution speed. The accuracy achieved only needs to confirm that the network trains correctly and functions as a valid testbed. Within these boundaries, the thesis can focus entirely on convolution --- the operation that dominates the cost and is the main subject of the comparison. 
+The custom CUDA kernels implemented for phase 2 target only the convolution part of the implementation, with the rest of the processes, such as the backward pass, remaining in cuDNN and cuBLAS. This thesis does not aim to build a new deep learning framework, nor does it try to build a new CNN architecture. It takes inspiration from the existing VGG architecture and tries to build a mini version of it tailored to this thesis's needs. Classification accuracy is likewise not the object of the study, and improving it does not add anything meaningful to the thesis goals of understanding and improving convolution speed. The accuracy achieved only needs to confirm that the network trains correctly and functions as a valid testbed. Within these boundaries, the thesis can focus entirely on convolution --- the operation that dominates the cost and is the main subject of the comparison. 
 
 \begin{figure}[htbp]
 	\centering
@@ -173,13 +173,13 @@ The custom CUDA kernels implemented for phase 2 target only the convolution part
 		
 		% Phase 2 chain
 		\node[box, below=1.75cm of data] (naive) {Naive\\kernel};
-		\node[box, right=of naive] (tiled) {Shared-memory\\tiled kernel};
-		\node[box, right=of tiled] (direct){Direct convolution\\(Lopes)};
-		\node[box, right=of direct] (bench) {Benchmark:\\correctness + speed};
+		\node[box, right=of naive] (tiled) {Tiled +\\register-tiled};
+		\node[box, right=of tiled] (outer) {Outer-product\\kernel};
+		\node[box, right=of outer] (bench) {Benchmark:\\correctness + speed};
 		
-		\draw[arr] (naive)  -- (tiled);
-		\draw[arr] (tiled)  -- (direct);
-		\draw[arr] (direct) -- (bench);
+		\draw[arr] (naive) -- (tiled);
+		\draw[arr] (tiled) -- (outer);
+		\draw[arr] (outer) -- (bench);
 		
 		% baseline feeds the comparison
 		\draw[arr] (base) -- node[right, font=\scriptsize] {reference} (bench);
@@ -188,7 +188,7 @@ The custom CUDA kernels implemented for phase 2 target only the convolution part
 		\begin{scope}[on background layer]
 			\node[phase, fit=(data)(net)(lib)(base),
 			label={[font=\small\bfseries]left:Phase 1}] {};
-			\node[phase, fit=(naive)(tiled)(direct)(bench),
+			\node[phase, fit=(naive)(tiled)(outer)(bench),
 			label={[font=\small\bfseries]left:Phase 2}] {};
 		\end{scope}
 		
@@ -196,7 +196,7 @@ The custom CUDA kernels implemented for phase 2 target only the convolution part
 	\caption{The two-phase methodology. Phase 1 builds a complete Mini-VGG network on
 		cuDNN and cuBLAS and fixes a pinned convolution algorithm as the reference baseline.
 		Phase 2 replaces the forward convolution with custom CUDA kernels of increasing
-		optimisation and benchmarks each against that baseline for correctness and speed.}
+		optimization and benchmarks each against that baseline for correctness and speed.}
 	\label{fig:two-phase}
 \end{figure}
 
@@ -216,16 +216,14 @@ The remainder of this thesis is organized as follows:
 	Chapter 2 explains the theoretical foundation of convolutional neural networks, from the artificial neuron and neural network fundamentals through the convolution operation to the architectures that shaped the field.
 	\item % [WRITE: Ch.3 — the hardware and programming model that make that cost tractable; introduces cuDNN/cuBLAS as the reference.]
 	Chapter 3 covers the basic hardware principles of GPUs and the CUDA programming model, which takes advantage of that hardware, and introduces the two libraries used to implement phase 1.
-	\item % [WRITE: Ch.4 — the convolution algorithms (im2col, Winograd, FFT, direct) and their trade-offs.]
-	Chapter 4 examines in more detail the main convolution algorithms available to the cuDNN library and the trade-offs that determine which one suits a given layer.
 	\item % [WRITE: Ch.5 — Phase 1: builds the network on cuDNN/cuBLAS and fixes the pinned baseline.]
-	Chapter 5 explains in full detail the implementation of phase 1 of this thesis: building the CNN, confirming correctness, and establishing a baseline against which every later measurement is compared.
+	Chapter 4 explains in full detail the implementation of phase 1 of this thesis: building the CNN, confirming correctness, and establishing a baseline against which every later measurement is compared.
 	\item % [WRITE: Ch.6 — Phase 2: hand-written CUDA convolution kernels, staged by bottleneck targeted.]
-	Chapter 6 covers the implementation of phase 2 of this thesis: replacing the library’s forward convolution with custom hand-written CUDA kernels, with each stage targeting a specific bottleneck identified earlier.
+	Chapter 5 covers the implementation of phase 2 of this thesis: replacing the library’s forward convolution with custom hand-written CUDA kernels, with each stage targeting a specific bottleneck identified earlier.
 	\item % [WRITE: Ch.7 — what the comparison shows, in correctness and performance.]
-	Chapter 7 presents the comparison and benchmarking results, evaluating each custom kernel against the pinned baseline, covering both correctness and performance.
+	Chapter 6 presents the comparison and benchmarking results, evaluating each custom kernel against the pinned baseline, covering both correctness and performance.
 	\item % [WRITE: Ch.8 — conclusions and what remains open.]
-	Chapter 8 concludes the thesis, summarizes the findings, and identifies what remains open for future work.
+	Chapter 7 concludes the thesis, summarizes the findings, and identifies what remains open for future work.
 \end{itemize}
 
 % ============================================================

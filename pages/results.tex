@@ -101,6 +101,10 @@ The thesis benchmarks one forward convolution call, the same call the network ma
 
 \begin{table}[!ht]
 	\centering
+	\caption{The three benchmarked convolution layers ($N = 64$, $3 \times 3$
+		filters, padding 1). MFLOP is the work of one forward call, computed
+		with Equation~\ref{eq:r-flops}.}
+	\label{tab:r-setup}
 	\small
 	\begin{tabular}{lccll r}
 		\toprule
@@ -111,17 +115,13 @@ The thesis benchmarks one forward convolution call, the same call the network ma
 		L3 & $32 \rightarrow 64$ & $8 \times 8$   & $64 \times 64 \times 8 \times 8$   & pooled L2 output & 151.0 \\
 		\bottomrule
 	\end{tabular}
-	\caption{The three benchmarked convolution layers ($N = 64$, $3 \times 3$
-		filters, padding 1). MFLOP is the work of one forward call, computed
-		with Equation~\ref{eq:r-flops}.}
-	\label{tab:r-setup}
 \end{table}
 \FloatBarrier
 
 % [WRITE: timing procedure. 20 warm-up calls are run first and not timed:
 %  the first calls pay one-time costs (module loading, cold caches, clock
 %  ramp-up). Then 100 timed calls, each one bracketed by a pair of CUDA
-%  events and synchronised, so every call is measured on its own and a
+%  events and synchronized, so every call is measured on its own and a
 %  distribution of 100 times is collected \cite{nvidia_cuda_bestpractices}.
 %  Reference Listing~\ref{lst:r-bench}.]
 The first calls of any GPU code are slow because the code module needs to load, caches are empty, and the GPU clock needs to warm up. That is why the harness first runs 20 warm-up calls, which are not timed. Then it runs 100 calls, each between two CUDA events used for timing~\cite{nvidia_cuda_bestpractices}. Each call is measured on its own, without overlapping the next, resulting in a list of independent times rather than one total. Listing~\ref{lst:r-bench} shows the code responsible for this timing.
@@ -210,6 +210,9 @@ Table~\ref{tab:r-times} contains the raw execution times for both runs, and Figu
 
 \begin{table}[!ht]
 	\centering
+	\caption{Median time of one forward convolution call in $\mu$s, run~1 /
+		run~2. The fastest implementation of each layer is in bold.}
+	\label{tab:r-times}
 	\small
 	\begin{tabular}{lccc}
 		\toprule
@@ -225,9 +228,6 @@ Table~\ref{tab:r-times} contains the raw execution times for both runs, and Figu
 		Outer-product                & \textbf{17.9 / 17.9} & \textbf{29.9 / 38.8} & \textbf{43.1 / 43.0} \\
 		\bottomrule
 	\end{tabular}
-	\caption{Median time of one forward convolution call in $\mu$s, run~1 /
-		run~2. The fastest implementation of each layer is in bold.}
-	\label{tab:r-times}
 \end{table}
 
 \begin{figure}[!ht]
@@ -256,7 +256,7 @@ Table~\ref{tab:r-times} contains the raw execution times for both runs, and Figu
 		\end{axis}
 	\end{tikzpicture}
 	\caption{Speed-up of each implementation over the pinned cuDNN baseline
-		(run~1; dashed line = 1). Grey: cuDNN algorithms; blue and red: custom
+		(run~1; dashed line = 1). Gray: cuDNN algorithms; blue and red: custom
 		kernels.}
 	\label{fig:r-speedup}
 \end{figure}
@@ -271,7 +271,7 @@ Table~\ref{tab:r-times} contains the raw execution times for both runs, and Figu
 %  shapes; not "faster than cuDNN" (GEMM and FFT not timed; Lopes does not
 %  beat cuDNN on large layers \cite{lopes2026open}). Causes in
 %  Section~\ref{sec:r-analysis}.]
-The outer-product kernel is the fastest implementation on all three layers in both runs. It is $3.2$ times faster at L1 compared to the pinned baseline, $1.6$ to $2.1$ times faster at L2, and $1.7$ to $2.0$ times faster at L3. This means the outer-product kernel performs better than the pinned for this setup. However, this comparison does not reflect the library’s best performance, since the fastest cuDNN algorithm differs between layers. Among the three measured cuDNN algorithms, implicit GEMM is fastest at layer 1, while Winograd is fastest at layers 2 and 3. Li et al.~\cite{li2016performance} reported a similar dependence on layer configuration across multiple GPU convolution libraries. Compared with the fastest cuDNN algorithm for each layer, the outer-product kernel remains faster by $3.2$, $1.2$ to $1.4$, and approximately $1.1$ times, respectively. These results should be interpreted with caution because only three algorithms were measured, the network layers are small, and the cuDNN library is primarily optimized for larger layers, where even the Lopes~\cite{lopes2026open} paper does not outperform it. A suitable conclusion is therefore that the kernel outperforms the three measured cuDNN algorithms on these shapes, not that it outperforms cuDNN in general.
+The outer-product kernel is the fastest implementation on all three layers in both runs. It is $3.2$ times faster at L1 compared to the pinned baseline, $1.6$ to $2.1$ times faster at L2, and $1.7$ to $2.0$ times faster at L3. This means the outer-product kernel performs better than the pinned baseline for this setup. However, this comparison does not reflect the library’s best performance, since the fastest cuDNN algorithm differs between layers. Among the three measured cuDNN algorithms, implicit GEMM is fastest at layer 1, while Winograd is fastest at layers 2 and 3. Li et al.~\cite{li2016performance} reported a similar dependence on layer configuration across multiple GPU convolution libraries. Compared with the fastest cuDNN algorithm for each layer, the outer-product kernel remains faster by $3.2$, $1.2$ to $1.4$, and approximately $1.1$ times, respectively. These results should be interpreted with caution because only three algorithms were measured, the network layers are small, and the cuDNN library is primarily optimized for larger layers, where even the Lopes~\cite{lopes2026open} paper does not outperform it. A suitable conclusion is therefore that the kernel outperforms the three measured cuDNN algorithms on these shapes, not that it outperforms cuDNN in general.
 
 % [WRITE: the earlier kernels. Only register-tiled beats the baseline, and
 %  only at L1 (1.6x, also faster than both Winograd variants there). At L2
@@ -305,7 +305,7 @@ Figure~\ref{fig:r-speedup} compares implementations within one layer. Figure~\re
 	\begin{tikzpicture}
 		\begin{axis}[
 			ybar, bar width=5pt,
-			width=\textwidth, height=7cm,
+			width=0.88\textwidth, height=7cm,
 			symbolic x coords={L1,L2,L3}, xtick=data,
 			xticklabels={{L1 ($C=3$, $32\times32$)},{L2 ($C=16$, $16\times16$)},{L3 ($C=32$, $8\times8$)}},
 			enlarge x limits=0.25,
@@ -326,7 +326,7 @@ Figure~\ref{fig:r-speedup} compares implementations within one layer. Figure~\re
 			\legend{cuDNN pinned, Winograd (effective), Winograd non-fused (effective), Naive, Tiled, Register-tiled, Outer-product}
 		\end{axis}
 		\begin{axis}[
-			width=\textwidth, height=7cm,
+			width=0.88\textwidth, height=7cm,
 			xmin=0, xmax=1,
 			ymin=0, ymax=33.74, ytick={0,10,20,30},
 			ylabel={\% of FP32 peak},
@@ -359,6 +359,10 @@ Two limits, summarized in Table~\ref{tab:r-fill}, explain the variation in outer
 
 \begin{table}[!ht]
 	\centering
+	\caption{Grid size and work per thread of the outer-product kernel
+		(64 threads per block, 16 outputs per thread), next to its measured
+		utilization.}
+	\label{tab:r-fill}
 	\small
 	\begin{tabular}{lcccc}
 		\toprule
@@ -369,10 +373,6 @@ Two limits, summarized in Table~\ref{tab:r-fill}, explain the variation in outer
 		L3 & 16{,}384 & 22 & 4{,}608 & 21.5 \\
 		\bottomrule
 	\end{tabular}
-	\caption{Grid size and work per thread of the outer-product kernel
-		(64 threads per block, 16 outputs per thread), next to its measured
-		utilization.}
-	\label{tab:r-fill}
 \end{table}
 \FloatBarrier
 
@@ -401,6 +401,11 @@ For the first three kernels, each block takes a square patch of the output image
 
 \begin{table}[!ht]
 	\centering
+	\caption{Design properties of the four custom kernels next to their time
+		rank among the custom kernels (Table~\ref{tab:r-times}). AI: multiply-adds
+		per value loaded from shared memory (Section~\ref{sec:p2-outer}). At L3,
+		naive and tiled swap ranks between the two runs.}
+	\label{tab:r-util}
 	\small
 	\begin{tabular}{lcccccc}
 		\toprule
@@ -414,11 +419,6 @@ For the first three kernels, each block takes a square patch of the output image
 		Outer-product  & 4 ch $\times$ 4 pos & 2     & 0 & 0  & 0  & 1 / 1 / 1 \\
 		\bottomrule
 	\end{tabular}
-	\caption{Design properties of the four custom kernels next to their time
-		rank among the custom kernels (Table~\ref{tab:r-times}). AI: multiply-adds
-		per value loaded from shared memory (Section~\ref{sec:p2-outer}). At L3,
-		naive and tiled swap ranks between the two runs.}
-	\label{tab:r-util}
 \end{table}
 \FloatBarrier
 
@@ -431,7 +431,7 @@ For the first three kernels, each block takes a square patch of the output image
 %  longer the theoretical limit \cite{lopes2026open}. Weights are staged in
 %  shared memory once per channel instead of being read from global memory
 %  in the inner loop. 64 registers, no spills (Section~\ref{sec:p2-outer}).]
-The outer-product kernel also uses a fixed tile, but it tiles output channels and positions instead of a square of pixels and this tile fits all layers. Each block takes 16 output channels times $64$ output positions. These two numbers divide evenly into the channel counts of every layer (16, 32, 64) and also the pixel counts (1,024, 256, 64). This way, every thread always has real work, and none is ever idle. Inside each block, each thread loads four weights and four input values and combines every weight with every input to perform $4 \times 4 = 16$ multiply-adds from eight loads. This gives an arithmetic intensity value of $2$. Lopes~\cite{lopes2026open} shows that shared memory stops being the bottleneck when the intensity reaches a GPU-specific value. As introduced in Section~\ref{sec:p2-outer}, the kernel reaches the value AG = 2 of the TITAN RTX exactly. Moreover, the kernel copies the weights into shared memory once per channel rather than re-reading them from global memory inside the loop, and the kernel still fits in $64$ registers with no spills.
+The outer-product kernel also uses a fixed tile, but it tiles output channels and positions instead of a square of pixels and this tile fits all layers. Each block takes 16 output channels times $64$ output positions. These two numbers divide evenly into the channel counts of every layer (16, 32, 64) and also the pixel counts (1024, 256, 64). This way, every thread always has real work, and none is ever idle. Inside each block, each thread loads four weights and four input values and combines every weight with every input to perform $4 \times 4 = 16$ multiply-adds from eight loads. This gives an arithmetic intensity value of $2$. Lopes~\cite{lopes2026open} shows that shared memory stops being the bottleneck when the intensity reaches a GPU-specific value. As introduced in Section~\ref{sec:p2-outer}, the kernel reaches the value $A_G = 2$ of the TITAN RTX exactly. Moreover, the kernel copies the weights into shared memory once per channel rather than re-reading them from global memory inside the loop, and the kernel still fits in $64$ registers with no spills.
 
 \subsection{Shared-Memory Tiling versus the Naive Kernel}
 \label{sec:r-tiled-naive}
@@ -440,12 +440,12 @@ The outer-product kernel also uses a fixed tile, but it tiles output channels an
 %  78.0 us) and L2 (199.7 vs 177.8 us); at L3 the two are within the
 %  run-to-run variation. Tiling was expected to help, so this needs an
 %  explanation.]
-This subsection explains why the tiled kernel does not perform better than the naive kernel, as was expected. In more detail, the tiled kernel is about 7\% slower at layer 1 and 12\% slower at layer 2. At layer 3, the two kernels swap places between runs, so a conclusion cannot be drawn. This result goes against expectations, and the next paragraph explains why.
+This subsection explains why the tiled kernel does not perform better than the naive kernel, contrary to expectations. In more detail, the tiled kernel is about 7\% slower at layer 1 and 12\% slower at layer 2. At layer 3, the two kernels swap places between runs, so a conclusion cannot be drawn. This result goes against expectations, and the next paragraph explains why.
 
 % [WRITE: likely interpretation (not profiled). Turing combines L1 cache
 %  and shared memory in one on-chip structure per SM
 %  \cite{nvidia_turing_whitepaper, jia2019dissecting}, so the global loads
-%  of neighbouring naive threads, which read overlapping inputs, are largely
+%  of neighboring naive threads, which read overlapping inputs, are largely
 %  served from L1: naive already gets much of the reuse that tiling makes
 %  explicit. The tiled kernel pays for its reuse with two barriers per input
 %  channel (2C per block: 6, 32, 64) and the halo copy, while each value in

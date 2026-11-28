@@ -80,23 +80,23 @@ The main rule for organizing the codebase is one header/source pair per concept.
 % [WRITE: 1 paragraph — the uniform five-function interface. Every layer type (conv, fc,
 %  loss) exposes create/forward/backward/update/destroy, so main.cu reads as one uniform
 %  sequence across layer types. Reference Table~\ref{tab:p1-layer-api}.]
-Every layer module contains the same small set of functions summarised in Table~\ref{tab:p1-layer-api}. The only exception is the loss layer module, which has no update function because it has no learnable parameters. This pattern proves useful in the \code{main.cu} file, which orchestrates the network's execution and connects the layers, providing much better readability and a pattern of sequential forward or backward function calls that the reader only needs to understand once.
+Every layer module contains the same small set of functions summarized in Table~\ref{tab:p1-layer-api}. The only exception is the loss layer module, which has no update function because it has no learnable parameters. This pattern proves useful in the \code{main.cu} file, which orchestrates the network's execution and connects the layers, providing much better readability and a pattern of sequential forward or backward function calls that the reader only needs to understand once.
 
 \begin{table}[ht]
 	\centering
+	\caption{The uniform five-function interface exposed by every layer module.}
+	\label{tab:p1-layer-api}
 	\begin{tabular}{ll}
 		\hline
 		\textbf{Function} & \textbf{Role} \\
 		\hline
-		\code{create\_*}   & allocates the layer's buffers and initialises its parameters \\
+		\code{create\_*}   & allocates the layer's buffers and initializes its parameters \\
 		\code{forward\_*}  & runs the layer's forward pass \\
 		\code{backward\_*} & computes the layer's gradients \\
 		\code{update\_*}   & applies the SGD update to the layer's parameters \\
 		\code{destroy\_*}  & frees the layer's buffers \\
 		\hline
 	\end{tabular}
-	\caption{The uniform five-function interface exposed by every layer module.}
-	\label{tab:p1-layer-api}
 \end{table}
 
 % [WRITE: 1 paragraph — the two ownership/naming rules that make the codebase safe:
@@ -130,9 +130,9 @@ The macro body is wrapped in a \code{do \{…\} while(0)} block, the standard id
 % [WRITE: 1 short paragraph — why this stage exists. A proof-of-concept forward pass
 %  already ran, but on a tensor filled with a constant and a single image. Training needs
 %  real labelled images in mini-batches. A hand-written loader reads the raw binary
-%  directly; normalisation happens inside the loader so only correct data leaves it.
+%  directly; normalization happens inside the loader so only correct data leaves it.
 %  Cite the dataset here: \cite{krizhevsky2009learning}.]
-The data loader delivers the CIFAR-10 dataset~\cite{krizhevsky2009learning} to the network in the format required for proper training. The images are transferred to GPU memory, correctly shaped, labeled, and normalized, then grouped into mini-batches of 64. It reads the dataset from its raw form on disk and produces the tensors the network consumes. Normalisation occurs inside the loader, ensuring that incorrect data never reaches the network.
+The data loader delivers the CIFAR-10 dataset~\cite{krizhevsky2009learning} to the network in the format required for proper training. The images are transferred to GPU memory, correctly shaped, labeled, and normalized, then grouped into mini-batches of 64. It reads the dataset from its raw form on disk and produces the tensors the network consumes. Normalization occurs inside the loader, ensuring that incorrect data never reaches the network.
 
 \subsection{The Binary Format}
 \label{sec:p1-data-format}
@@ -143,7 +143,7 @@ The data loader delivers the CIFAR-10 dataset~\cite{krizhevsky2009learning} to t
 %  NCHW, so no channel reshuffle; (b) fixed-size records mean no parsing logic — read one
 %  byte, read the next 3072, repeat. Reference Figure~\ref{fig:p1-cifar-record} if you want
 %  the record diagram (optional — see note below).]
-The CIFAR-10 dataset stores the images in plain binary format. It does not contain a header, a magic number, or a length field, so the files are structured as sequences of fixed-size records placed one after another. Each record is 3,073 bytes long, with a single byte representing the image’s label followed by the remaining bytes representing the pixel data. The pixel data are stored one colour channel at a time, with 1024 bytes for red and the same amount for green and blue. This structure is illustrated in Figure~\ref{fig:p1-cifar-record}.
+The CIFAR-10 dataset stores the images in plain binary format. It does not contain a header, a magic number, or a length field, so the files are structured as sequences of fixed-size records placed one after another. Each record is 3,073 bytes long, with a single byte representing the image’s label followed by the remaining bytes representing the pixel data. The pixel data are stored one color channel at a time, with 1024 bytes for red and the same amount for green and blue. This structure is illustrated in Figure~\ref{fig:p1-cifar-record}.
 
 % [OPTIONAL TikZ: a single-record byte-layout strip — [label|1024 R|1024 G|1024 B]. I can
 %  give this if you want it; it earns ~1/3 page and makes the NCHW point visual. Your call.]
@@ -173,11 +173,11 @@ The CIFAR-10 dataset stores the images in plain binary format. It does not conta
 		% total width note
 		\node[below=4pt] at (\lw+1.5*\cw,0) {\scriptsize one 3073-byte record};
 	\end{tikzpicture}
-	\caption{Layout of one CIFAR-10 record: a single label byte followed by the three colour channels stored in full, one after another. The channel-major order already matches the NCHW layout cuDNN expects.}
+	\caption{Layout of one CIFAR-10 record: a single label byte followed by the three color channels stored in full, one after another. The channel-major order already matches the NCHW layout cuDNN expects.}
 	\label{fig:p1-cifar-record}
 \end{figure}
 
-This structure is ideal because the channels are already stored in the order the network requires. The cuDNN library’s default tensor layout is NCHW, meaning that each colour channel occupies a contiguous block. As a result, the data loader doesn't have to rearrange the data and can load each image at offset $i \times 3072$. Moreover, because every record is the same fixed size, no complex parsing logic is required; instead, the program reads 1 label byte and then the remaining 3072 pixel bytes repeatedly until the file is exhausted. These conveniences make the loader logic a simple read loop.
+This structure is ideal because the channels are already stored in the order the network requires. The cuDNN library’s default tensor layout is NCHW, meaning that each color channel occupies a contiguous block. As a result, the data loader doesn't have to rearrange the data and can load each image at offset $i \times 3072$. Moreover, because every record is the same fixed size, no complex parsing logic is required; instead, the program reads 1 label byte and then the remaining 3072 pixel bytes repeatedly until the file is exhausted. These conveniences make the loader logic a simple read loop.
 
 \subsection{Implementation}
 \label{sec:p1-data-impl}
@@ -187,7 +187,7 @@ This structure is ideal because the channels are already stored in the order the
 %  it once. Building the compound loaders on the primitive keeps byte-level logic in one
 %  place. Fills caller-provided vectors by reference (avoids copying tens of millions of
 %  floats). Reference Listing~\ref{lst:p1-loader}.]
-The \code{data\_loader.cu} file contains three functions that work together to load the images into the network. The basic \code{load\_cifar10\_batch} function shown in full in Listing~\ref{lst:p1-loader} is responsible for reading a single CIFAR-10 binary file. Two compound loaders build on this function: a training loader calls the primitive five times, once for each of the dataset’s five training files, concatenating the results into a large buffer; a test loader calls it once. With this hierarchy, the main \code{load\_cifar10\_batch} does the heavy low-level work while the other two functions are the ones getting called from the \code{main.cu} file. The functions pass the vectors by reference, avoiding expensive copies of tens of millions of floats and making data ownership explicit at the call site.
+The \code{data\_loader.cpp} file contains three functions that work together to load the images into the network. The basic \code{load\_cifar10\_batch} function shown in full in Listing~\ref{lst:p1-loader} is responsible for reading a single CIFAR-10 binary file. Two compound loaders build on this function: a training loader calls the primitive five times, once for each of the dataset’s five training files, concatenating the results into a large buffer; a test loader calls it once. With this hierarchy, the main \code{load\_cifar10\_batch} does the heavy low-level work while the other two functions are the ones getting called from the \code{main.cu} file. The functions pass the vectors by reference, avoiding expensive copies of tens of millions of floats and making data ownership explicit at the call site.
 
 \begin{lstlisting}[style=cuda, caption={The complete \code{load\_cifar10\_batch} function, which reads one CIFAR-10 binary file.}, label={lst:p1-loader}]
 	void load_cifar10_batch(const std::string& filename, std::vector<float>& pixels,
@@ -263,9 +263,9 @@ The \code{data\_loader.cu} file contains three functions that work together to l
 % [WRITE: 1 paragraph — the three details that carry weight: (1) binary mode, or the
 %  runtime may translate bytes and corrupt pixels; (2) base = i * 3072 is the layout — the
 %  bug pixels[i] stored one pixel per image, type-correct so the compiler missed it, caught
-%  by inspecting values; (3) normalisation to [0,1] happens inside the loader, at the
+%  by inspecting values; (3) normalization to [0,1] happens inside the loader, at the
 %  boundary, so preprocessing can't be forgotten downstream.]
-This function includes several important coding points. First, the file is opened in binary mode with \code{std::ios::binary}. This ensures the file opens in the correct format since it is not a text file and avoids bugs like corrupting pixel data by falsely translating it at runtime. Second, the indexing expression is the most important logical point in the code block because it computes the point or index where image $i$’s block of pixels begins in the output array. The indexing expression is: \code{base = i * PIXEL\_SIZE\_ONE\_IMAGE}. This indexing expression also helps explain how the record layout maps to array positions. Writing this expression incorrectly would cause a logical bug that the compiler can not catch. For example, indexing alone by $i$ instead of \code{base + j} would store a single value for each image rather than all 3072. Lastly, the normalization inside the loader function maps the 0-255 range to the 0.0-1.0 float range. Doing this inside the loader function avoids complicated pre-processing later, since the values that leave the loader and flow into the network are already in the correct format.
+This function includes several important coding points. First, the file is opened in binary mode with \code{std::ios::binary}. This ensures the file opens in the correct format since it is not a text file and avoids bugs like corrupting pixel data by falsely translating it at runtime. Second, the indexing expression is the most important logical point in the code block because it computes the point or index where image $i$’s block of pixels begins in the output array. The indexing expression is: \code{base = i * PIXEL\_SIZE\_ONE\_IMAGE}. This indexing expression also helps explain how the record layout maps to array positions. Writing this expression incorrectly would cause a logical bug that the compiler cannot catch. For example, indexing alone by $i$ instead of \code{base + j} would store a single value for each image rather than all 3072. Lastly, the normalization inside the loader function maps the 0-255 range to the 0.0-1.0 float range. Doing this inside the loader function avoids complicated pre-processing later, since the values that leave the loader and flow into the network are already in the correct format.
 
 \subsection{Batching}
 \label{sec:p1-data-batch}
@@ -274,7 +274,7 @@ This function includes several important coding points. First, the file is opene
 %  every size was written as in_n * in_c * in_h * in_w, not baked in. With in_n = 64 the
 %  input is 196,608 floats; cuDNN handles the batch dimension internally. Then the measured
 %  payoff — the key result of this subsection.]
-Every buffer size in the implementation is computed from variable products, not hard-coded constants. This proved very beneficial when moving from processing one image at a time at the start to batches of 64 images because the resulting buffer size gets computed automatically. An example of a variable-produced size is \code{in\_n * in\_c * in\_h * in\_w}. So, changing only \code{in\_n} from 1 to 64 makes the input tensor $64 \times 3 \times 32 \times 32 = 196,608$ floats, and changing any of these dimensions scales the size automatically. Mini-batching improves each gradient step by estimating it from multiple images at once, providing a more stable estimate. The cuDNN library handles the batch dimension internally, so no changes were needed to accept a batch.
+Every buffer size in the implementation is computed from variable products, not hard-coded constants. This proved very beneficial when moving from processing one image at a time at the start to batches of 64 images because the resulting buffer size gets computed automatically. An example of a variable-produced size is \code{in\_n * in\_c * in\_h * in\_w}. So, changing only \code{in\_n} from 1 to 64 makes the input tensor $64 \times 3 \times 32 \times 32 = 196{,}608$ floats, and changing any of these dimensions scales the size automatically. Mini-batching improves each gradient step by estimating it from multiple images at once, providing a more stable estimate. The cuDNN library handles the batch dimension internally, so no changes were needed to accept a batch.
 
 % [WRITE: the batching-payoff result — forward time 1 img -> 64 img. NOTE: I need your
 %  canonical numbers here. The report says 0.087 ms -> 0.113 ms (64x work, 1.3x time). If
@@ -304,12 +304,14 @@ Before the network can process the images, they must be moved from host memory t
 %  images produce different activations at every layer — proves the input genuinely flows
 %  through, not stale/constant data. Reference Table~\ref{tab:p1-data-verify}.]
 
-The data loader confirmation comes from three important checks made when it was finished, with debugging code that no longer exists in the codebase. For the first check, the total count of values was measured. The training set contains 153,600,000 pixel values, and the test set contains 30,720,000 values. These values check out considering these theoretical computations: $50,000 \times 3,072$ for the training set and $10,000 \times 3,072$ for the test set. For the second check, the output label of the first image, which decodes to label 6 (the “frog” class), matches the label of the first image loaded, confirming correct alignment.
+The data loader confirmation comes from three important checks made when it was finished, with debugging code that no longer exists in the codebase. For the first check, the total count of values was measured. The training set contains 153,600,000 pixel values, and the test set contains 30,720,000 values. These values check out considering these theoretical computations: $50{,}000 \times 3{,}072$ for the training set and $10{,}000 \times 3{,}072$ for the test set. For the second check, the output label of the first image, which decodes to label 6 (the “frog” class), matches the label of the first image loaded, confirming correct alignment.
 
 However, a correct count and correct image-label alignment do not confirm that the data flows properly through the network. For that reason, a third check is to run two different images through the network to confirm they produce different activations at every block. Table~\ref{tab:p1-data-verify} shows the results of that check, comparing a “frog” (image 0) and an “automobile” (image 5), which differ at the input and output of every block, confirming that the network accepts and modifies different inputs that propagate through the network. The values themselves provide logical confirmation, with the first automobile pixels having bigger values (0.62 against 0.23) than the frog’s, since the vehicle against the sky produces higher values than a frog on a dark background.
 
 \begin{table}[ht]
 	\centering
+	\caption{Differential test: two different inputs produce different activations at every layer, confirming the input propagates through the whole network.}
+	\label{tab:p1-data-verify}
 	\begin{tabular}{lll}
 		\hline
 		\textbf{Quantity} & \textbf{Image 0 --- frog (label 6)} & \textbf{Image 5 --- automobile (label 1)} \\
@@ -319,15 +321,13 @@ However, a correct count and correct image-label alignment do not confirm that t
 		Block 3 output & 0.384, 0.415 \dots     & 0.461, 0.531 \dots     \\
 		\hline
 	\end{tabular}
-	\caption{Differential test: two different inputs produce different activations at every layer, confirming the input propagates through the whole network.}
-	\label{tab:p1-data-verify}
 \end{table}
 
 \section{The Forward Pass}
 \label{sec:p1-forward}
 
 % [WRITE: 1 short paragraph — the stage hand-off. The data pipeline (§\ref{sec:p1-data})
-%  delivers normalised tensors in GPU memory; the forward pass must turn a batch of them
+%  delivers normalized tensors in GPU memory; the forward pass must turn a batch of them
 %  into class scores and then a scalar loss. Three stages: conv blocks (features), dense
 %  head (10 scores), loss (the value to minimise), chained output-to-input, no copies.
 %  Name the three subsections that follow.]
@@ -373,6 +373,8 @@ Every parameter a convolutional layer needs is bundled into one structure, the \
 
 \begin{table}[ht]
 	\centering
+	\caption{The state bundled into one \code{convLayer} struct, grouped by role. Each block owns one such struct, built by \code{create\_layer}.}
+	\label{tab:p1-convlayer-state}
 	\begin{tabular}{ll}
 		\hline
 		\textbf{Group} & \textbf{Contents} \\
@@ -384,8 +386,6 @@ Every parameter a convolutional layer needs is bundled into one structure, the \
 		Gradients    & filter, bias, input, and conv-output gradients (device memory) \\
 		\hline
 	\end{tabular}
-	\caption{The state bundled into one \code{convLayer} struct, grouped by role. Each block owns one such struct, built by \code{create\_layer}.}
-	\label{tab:p1-convlayer-state}
 \end{table}
 
 Memory allocated for each resource buffer must be freed, as in C, and every cuDNN descriptor must be destroyed. This happens for every layer in the \code{destroy\_layer} function. Listing~\ref{lst:p1-destroy} below shows a small part of this function and the CUDA and cuDNN functions it uses. Keeping this functionality inside the layer strongly supports the ownership rule introduced in Section~\ref{sec:p1-arch}, so repeating the building and tearing down of the network does not cause memory leaks.
@@ -409,7 +409,7 @@ Memory allocated for each resource buffer must be freed, as in C, and every cuDN
 %  Listing~\ref{lst:p1-conv-desc} as the representative case; the filter, bias, activation
 %  and pooling descriptors are configured the same way, their parameters collected in
 %  Table~\ref{tab:p1-conv-desc}. Cite \cite{nvidia_cudnn_docs}.]
-At the beginning, the cuDNN library needs to establish the shape and configuration of everything it will process. This is done with descriptor objects. The most basic are the tensor descriptors, which store a tensor’s layout and dimensions. Listing~\ref{lst:p1-tensor-desc} shows a tensor descriptor in the codebase. It describes how the output tensor is formed in NCHW order, followed by its dimensions (batch, channel count, height, width). Every tensor used in the code for the convolution output, bias, and pooled output is described with structurally identical calls, differing only in the dimensions passed. Every tensor descriptor gets initialised once in the \code{create\_*} of each block and get reused on every forward call. This ensures that the per-iteration cost is only the operations themselves and not repeated setup calls~\cite{nvidia_cudnn_docs}.
+At the beginning, the cuDNN library needs to establish the shape and configuration of everything it will process. This is done with descriptor objects. The most basic are the tensor descriptors, which store a tensor’s layout and dimensions. Listing~\ref{lst:p1-tensor-desc} shows a tensor descriptor in the codebase. It describes how the output tensor is formed in NCHW order, followed by its dimensions (batch, channel count, height, width). Every tensor used in the code for the convolution output, bias, and pooled output is described with structurally identical calls, differing only in the dimensions passed. Every tensor descriptor gets initialized once in the \code{create\_*} of each block and gets reused on every forward call. This ensures that the per-iteration cost is only the operations themselves and not repeated setup calls~\cite{nvidia_cudnn_docs}.
 
 \needspace{10\baselineskip}
 \begin{lstlisting}[style=cuda, caption={Configuring a tensor descriptor. Every tensor in the block is described this way.}, label={lst:p1-tensor-desc}]
@@ -424,10 +424,12 @@ At the beginning, the cuDNN library needs to establish the shape and configurati
 	));
 \end{lstlisting}
 
-Operations like convolution, pooling, and ReLU activation are configured similarly through their own descriptors. The parameters used and collected are shown in Table~\ref{tab:p1-conv-desc}. The convolution padding is set to \code{kernel\_size / 2}, which implements a one-pixel border for a $3 \times 3$ filter and is known as same-padding, keeping the same spatial size for the output. The mode is \code{CROSS\_CORRELATION}, which differs from direct convolution in whether the filter is flipped before it is applied. Deep-learning libraries conventionally omit the flip because the distinction does not matter, since the weights are learned to suit whichever operation is used. The remaining settings such as the convolution’s stride, the lack of dilation, single-precision accumulation, and the $2 \times 2$ max pooling with stride 2, are left to the table.
+Operations like convolution, pooling, and ReLU activation are configured similarly through their own descriptors. The parameters used and collected are shown in Table~\ref{tab:p1-conv-desc}. The convolution padding is set to \code{kernel\_size / 2}, which implements a one-pixel border for a $3 \times 3$ filter and is known as same-padding, keeping the same spatial size for the output. The mode is \code{CROSS\_CORRELATION}, which differs from true convolution (\code{CUDNN\_CONVOLUTION}) in whether the filter is flipped before it is applied. Deep-learning libraries conventionally omit the flip because the distinction does not matter, since the weights are learned to suit whichever operation is used. The remaining settings such as the convolution’s stride, the lack of dilation, single-precision accumulation, and the $2 \times 2$ max pooling with stride 2, are left to the table.
 
 \begin{table}[ht]
 	\centering
+	\caption{cuDNN operation-descriptor parameters for one convolutional block.}
+	\label{tab:p1-conv-desc}
 	\begin{tabular}{lll}
 		\hline
 		\textbf{Descriptor} & \textbf{Parameter} & \textbf{Value} \\
@@ -445,8 +447,6 @@ Operations like convolution, pooling, and ReLU activation are configured similar
 		activation  & mode         & \code{ACTIVATION\_RELU} \\
 		\hline
 	\end{tabular}
-	\caption{cuDNN operation-descriptor parameters for one convolutional block.}
-	\label{tab:p1-conv-desc}
 \end{table}
 
 % [WRITE: 1 paragraph — the algorithm choice, briefly, with the punchline deferred.
@@ -454,14 +454,14 @@ Operations like convolution, pooling, and ReLU activation are configured similar
 %  stores an algorithm for the forward call. The reason the choice was later fixed to one
 %  specific algorithm is a finding in its own right, deferred to §\ref{sec:p1-pinned}.
 %  No table, no snippet — one short forward-referencing paragraph.]
-The cuDNN library can automatically select the best convolution algorithm by timing them and returning the fastest one. This happens when each layer is created, as the code queries and stores the fastest one for the forward call to use. This proved unreliable for a stable benchmark due to non-deterministic behaviour, which is examined further in Section~\ref{sec:p1-pinned}, so each layer was pinned to a specific algorithm instead.
+The cuDNN library can automatically select the best convolution algorithm by timing them and returning the fastest one. This happens when each layer is created, as the code queries and stores the fastest one for the forward call to use. This proved unreliable for a stable benchmark due to non-deterministic behavior, which is examined further in Section~\ref{sec:p1-pinned}, so each layer was pinned to a specific algorithm instead.
 
 % [WRITE: 1 paragraph — the four chained ops + the beta exception. forward_layer runs the
 %  four calls in order (Listing~\ref{lst:p1-conv-forward}); each computes
 %  result = alpha*op + beta*existing (alpha/beta from Ch.3, refer back). alpha=1 throughout;
 %  beta=0 overwrites, EXCEPT the bias add, which uses beta=1 to accumulate onto the conv
 %  result in place. That single exception is why the convention is worth stating.]
-Within the \code{forward\_layer} function, the four operations run in sequence, with each operation writing to a buffer that is passed as input to the next. Each of the four cuDNN operations takes two initialised scalar factors, $\alpha$ and $\beta$, and computes the result $\alpha \times \mathrm{operation} + \beta \times \mathrm{existing}$ as introduced in Chapter~3. The scalar $\alpha$ is 1 for every operation, and $\beta$ is 0 for every operation except one. The scalar $\beta$ is 1 to accumulate the result into its output buffer and 0 to overwrite it. Hence, $\beta$ is 1 only for the bias addition operation, where the bias must be added onto the already computed convolution result in the buffer.
+Within the \code{forward\_layer} function, the four operations run in sequence, with each operation writing to a buffer that is passed as input to the next. Each of the four cuDNN operations takes two initialized scalar factors, $\alpha$ and $\beta$, and computes the result $\alpha \times \mathrm{operation} + \beta \times \mathrm{existing}$ as introduced in Chapter~3. The scalar $\alpha$ is 1 for every operation, and $\beta$ is 0 for every operation except one. The scalar $\beta$ is 1 to accumulate the result into its output buffer and 0 to overwrite it. Hence, $\beta$ is 1 only for the bias addition operation, where the bias must be added onto the already computed convolution result in the buffer.
 
 \begin{lstlisting}[style=cuda, caption={The four chained cuDNN calls of \code{forward\_layer}. The bias add accumulates ($\beta=1$); the others overwrite ($\beta=0$).}, label={lst:p1-conv-forward}]
 	void forward_layer(cudnnHandle_t cudnn, convLayer& layer, float* d_input, void* d_workspace){
@@ -531,6 +531,8 @@ Across the three convolutional layers, the tensor is reshaped consistently: The 
 
 \begin{table}[!ht]
 	\centering
+	\caption{Tensor shapes $[N, C, H, W]$ through the three convolutional blocks (batch $N=64$).}
+	\label{tab:p1-conv-shapes}
 	\begin{tabular}{lccc}
 		\hline
 		\textbf{Layer} & \textbf{Channels} & \textbf{Conv output} & \textbf{After pool} \\
@@ -540,8 +542,6 @@ Across the three convolutional layers, the tensor is reshaped consistently: The 
 		3 & 32 $\to$ 64 & $[64, 64, 8, 8]$   & $[64, 64, 4, 4]$ \\
 		\hline
 	\end{tabular}
-	\caption{Tensor shapes $[N, C, H, W]$ through the three convolutional blocks (batch $N=64$).}
-	\label{tab:p1-conv-shapes}
 \end{table}
 
 \subsection{The Fully-Connected Block}
@@ -606,6 +606,8 @@ For each of the three fully connected layers, three processes are performed: a c
 
 \begin{table}[!ht]
 	\centering
+	\caption{Arguments of the \code{cublasSgemm} call in the fully-connected forward pass.}
+	\label{tab:p1-sgemm-args}
 	\begin{tabular}{lll}
 		\hline
 		\textbf{Argument} & \textbf{Value} & \textbf{Meaning} \\
@@ -622,15 +624,13 @@ For each of the three fully connected layers, three processes are performed: a c
 		$C$, ldc & $Y$, \code{out\_features} & output and leading dimension \\
 		\hline
 	\end{tabular}
-	\caption{Arguments of the \code{cublasSgemm} call in the fully-connected forward pass.}
-	\label{tab:p1-sgemm-args}
 \end{table}
 % [WRITE: 1 paragraph — the two remaining steps as decisions. (1) Bias add: cuBLAS has no
 %  bias-add, so a small custom kernel (add_bias_kernel) adds the per-neuron bias after the
 %  GEMM — unlike the conv block, where cuDNN's AddTensor did it. (2) ReLU is conditional:
 %  applied to FC1 and FC2 but NOT FC3, whose raw outputs are the logits the loss stage
 %  needs. One flag, apply_relu, selects this per layer. Reference Table~\ref{tab:p1-fc-shapes}.]
-The cuBLAS library does not provide a bias addition routine, so the per-neuron bias addition happens with a custom CUDA kernel, shown in Listing~\ref{lst:p1-addbias}, after the \code{SGEMM} call. The bias addition kernel follows the standard one-thread-per-output-element practice, and each thread is indexed by the expression \code{blockIdx.x * blockDim.x + threadIdx.x}.The \code{total} variable stores the total number of threads needed, and the bounds check prevents surplus threads from writing out of range. The expression \code{idx \% out\_features} maps each output element to its neuron, so the same bias vector is reused for every image in the batch. Moreover, ReLU activation is applied only to the outputs of the first two fully connected layers, not to the output of the last one, since its raw outputs are the logits that the loss stage requires unmodified. This is where the \code{apply\_relu} flag of the struct controls which fully connected layers pass their outputs through ReLU. Table~\ref{tab:p1-fc-shapes} holds the three layers' input and output sizes and their \code{apply\_relu} state. 
+The cuBLAS library does not provide a bias addition routine, so the per-neuron bias addition happens with a custom CUDA kernel, shown in Listing~\ref{lst:p1-addbias}, after the \code{SGEMM} call. The bias addition kernel follows the standard one-thread-per-output-element practice, and each thread is indexed by the expression \code{blockIdx.x * blockDim.x + threadIdx.x}. The \code{total} variable stores the total number of threads needed, and the bounds check prevents surplus threads from writing out of range. The expression \code{idx \% out\_features} maps each output element to its neuron, so the same bias vector is reused for every image in the batch. Moreover, ReLU activation is applied only to the outputs of the first two fully connected layers, not to the output of the last one, since its raw outputs are the logits that the loss stage requires unmodified. This is where the \code{apply\_relu} flag of the struct controls which fully connected layers pass their outputs through ReLU. Table~\ref{tab:p1-fc-shapes} holds the three layers' input and output sizes and their \code{apply\_relu} state. 
 
 \begin{lstlisting}[style=cuda, caption={The custom \code{add\_bias\_kernel}: one thread per output element adds its neuron's bias.}, label={lst:p1-addbias}]
 	__global__ void add_bias_kernel(float* output, const float* bias, int batch_size, int out_features){
@@ -645,6 +645,8 @@ The cuBLAS library does not provide a bias addition routine, so the per-neuron b
 
 \begin{table}[!ht]
 	\centering
+	\caption{The three fully-connected layers of the classifier head.}
+	\label{tab:p1-fc-shapes}
 	\begin{tabular}{lcc}
 		\hline
 		\textbf{Layer} & \textbf{In $\to$ Out} & \textbf{ReLU} \\
@@ -654,8 +656,6 @@ The cuBLAS library does not provide a bias addition routine, so the per-neuron b
 		FC3 & 256 $\to$ 10   & no \\
 		\hline
 	\end{tabular}
-	\caption{The three fully-connected layers of the classifier head.}
-	\label{tab:p1-fc-shapes}
 \end{table}
 
 \subsection{Softmax and Cross-Entropy Loss}
@@ -691,7 +691,7 @@ As mentioned above, the final layer of the fully-connected block produces the te
 %  computes log(softmax) directly and stably, so that decision avoids the numerical
 %  problem. MODE_INSTANCE = one softmax per image, across the 10 classes. Reference
 %  Listing~\ref{lst:p1-softmax}. Cite \cite{nvidia_cudnn_docs}.]
-The first step converts the logits to log-probabilities, as the cross-entropy loss requires. Computing the softmax and then taking its logarithm in two separate steps is numerically unstable, because the exponential of a large logit can easily overflow. The cuDNN library provides this functionality in its \code{cudnnSoftmaxForward} routine by using the \code{CUDNN\_SOFTMAX\_LOG} parameter, shown in Listing~\ref{lst:p1-softmax}. This computes the log-probabilities directly and stably~\cite{nvidia_cudnn_docs}. The parameter \code{CUDNN\_SOFTMAX\_MODE\_INSTANCE} applies one softmax to each of the ten values per image.
+The first step converts the logits to log-probabilities, as the cross-entropy loss requires. Computing the softmax and then taking its logarithm in two separate steps is numerically unstable, because the exponential of a large logit can easily overflow. The cuDNN library provides this functionality in its \code{cudnnSoftmaxForward} routine by using the \code{CUDNN\_SOFTMAX\_LOG} parameter, shown in Listing~\ref{lst:p1-softmax}. This computes the log-probabilities directly and stably~\cite{nvidia_cudnn_docs}. The parameter \code{CUDNN\_SOFTMAX\_\allowbreak MODE\_\allowbreak INSTANCE} applies one softmax across the ten values of each image.
 
 \begin{lstlisting}[style=cuda, caption={Stage 1 of the loss: numerically stable log-softmax via cuDNN.}, label={lst:p1-softmax}]
 	CHECK_CUDNN(cudnnSoftmaxForward(
@@ -754,7 +754,7 @@ The network's backward pass aims to reduce the single loss value produced by the
 %  Input: dL/d(output). Outputs: dL/d(weights)+dL/d(bias) [to update], and dL/d(input)
 %  [to hand back]. This is the chain rule made modular. Forward/backward flow FIGURE here.
 %  Tie to §5.1: each layer's grad buffers (d_grad_*) hold exactly these parcels.]
-In every backward pass, each layer receives one input, which is the gradient of the loss with respect to its own output, and produces two outputs. The first is the gradient of the loss with respect to its weights and biases, which the update step will later use to adjust their values. The second output is the gradient of the loss with respect to that layer’s input, which becomes the input gradient for the next layers(i.e., the preceding layer during the forward pass). This process is shown in Figure~\ref{fig:p1-fwd-bwd}. The buffers used to store the gradients for each layer can be seen in the struct Listing as \code{d\_grad*}(Section~\ref{sec:p1-arch}). In more detail, \code{d\_grad\_weights} and \code{d\_grad\_bias} store the parameter gradients, and \code{d\_grad\_input} stores the parcel passed back.
+In every backward pass, each layer receives one input, which is the gradient of the loss with respect to its own output, and produces two outputs. The first is the gradient of the loss with respect to its weights and biases, which the update step will later use to adjust their values. The second output is the gradient of the loss with respect to that layer’s input, which becomes the input gradient for the next layers (i.e., the preceding layer during the forward pass). This process is shown in Figure~\ref{fig:p1-fwd-bwd}. The buffers used to store the gradients for each layer can be seen in the struct Listing as \code{d\_grad*} (Section~\ref{sec:p1-arch}). In more detail, \code{d\_grad\_weights} and \code{d\_grad\_bias} store the parameter gradients, and \code{d\_grad\_input} stores the parcel passed back.
 
 % [FIGURE: forward/backward flow diagram — forward arrows left-to-right through the layers,
 %  backward arrows right-to-left carrying d_grad_input between layers. I'll give the TikZ.]
@@ -842,10 +842,12 @@ Each fully-connected layer performs an \code{SGEMM} matrix multiplication, a bia
 	}
 \end{lstlisting}
 
-In the backward pass, ReLU activation acts as a mask. The derivative of ReLU is one where the input was positive and zero elsewhere. In the \code{cudnnActivationBackward} routine, this mask is applied with $\alpha = 1$ and $\beta = 0$ so that the result overwrites its destination. Moreover, in the routine, the same \code{d\_output}  buffer is passed for both the forward output $y$ and the forward input $x$ (since the pre-activation values no longer exist because of the forward ReLU run in place), without altering the result because a ReLU output is positive in the same positions where its input was. The resulting masked gradient is written to the layer's own \code{d\_grad\_preact} buffer, rather than back into \code{d\_grad\_output} since that buffer belongs to another layer. Finally, the \code{dY} pointer that was initialised before the routine gets redirected to \code{d\_grad\_preact}. Table~\ref{tab:p1-fc-relu-back} lists all the tensor bindings for the routine.
+In the backward pass, ReLU activation acts as a mask. The derivative of ReLU is one where the input was positive and zero elsewhere. In the \code{cudnnActivationBackward} routine, this mask is applied with $\alpha = 1$ and $\beta = 0$ so that the result overwrites its destination. Moreover, in the routine, the same \code{d\_output}  buffer is passed for both the forward output $y$ and the forward input $x$ (since the pre-activation values no longer exist because of the forward ReLU run in place), without altering the result because a ReLU output is positive in the same positions where its input was. The resulting masked gradient is written to the layer's own \code{d\_grad\_preact} buffer, rather than back into \code{d\_grad\_output} since that buffer belongs to another layer. Finally, the \code{dY} pointer that was initialized before the routine gets redirected to \code{d\_grad\_preact}. Table~\ref{tab:p1-fc-relu-back} lists all the tensor bindings for the routine.
 
 \begin{table}[!ht]
 	\centering
+	\caption{Tensor bindings of \code{cudnnActivationBackward} for the ReLU backward step. All four share \code{output\_desc}, since the activation is elementwise and shape-preserving.}
+	\label{tab:p1-fc-relu-back}
 	\begin{tabular}{lll}
 		\hline
 		\textbf{Slot} & \textbf{Buffer} & \textbf{Role} \\
@@ -856,8 +858,6 @@ In the backward pass, ReLU activation acts as a mask. The derivative of ReLU is 
 		$dx$ & \code{layer.d\_grad\_preact} & result: gradient before ReLU \\
 		\hline
 	\end{tabular}
-	\caption{Tensor bindings of \code{cudnnActivationBackward} for the ReLU backward step. All four share \code{output\_desc}, since the activation is elementwise and shape-preserving.}
-	\label{tab:p1-fc-relu-back}
 \end{table}
 \FloatBarrier
 
@@ -916,6 +916,8 @@ The weight and input gradients are computed using two separate \code{SGEMM} call
 
 \begin{table}[!ht]
 	\centering
+	\caption{Arguments of the two backward \code{cublasSgemm} calls. Because the result is written column-major, each leading dimension is the row count of that operand as cuBLAS reads it.}
+	\label{tab:p1-fc-back-gemm}
 	\begin{tabular}{lll}
 		\hline
 		\textbf{Argument} & \textbf{$dW = dY^\top X$} & \textbf{$dX = dY\,W$} \\
@@ -930,8 +932,6 @@ The weight and input gradients are computed using two separate \code{SGEMM} call
 		$C$, \code{ldc}     & \code{d\_grad\_weights}, \code{in\_features} & \code{d\_grad\_input}, \code{in\_features} \\
 		\hline
 	\end{tabular}
-	\caption{Arguments of the two backward \code{cublasSgemm} calls. Because the result is written column-major, each leading dimension is the row count of that operand as cuBLAS reads it.}
-	\label{tab:p1-fc-back-gemm}
 \end{table}
 \FloatBarrier
 
@@ -1019,7 +1019,7 @@ In the backward pass, for the pooling step, each incoming gradient value is rout
 %  come from Find* at creation, not pinned (only forward is, see
 %  Section~\ref{sec:p1-pinned}); all share one workspace sized to the max.
 %  Reference Table~\ref{tab:p1-conv-bwd-calls}.]
-The following three routine calls that compute the bias, filter, and data gradients read the same gradient at the convolution output. In theory, the bias gradient calculation is very similar to that in the fully-connected layers but sums over more axes. Because a convolution bias is added to every spatial position of the generated feature maps of every image, the \code{cudnnConvolutionBackwardBias} routine sums over $N$, $H$, and $W$. The \code{cudnnConvolutionBackwardFilter} filter routine needs the forward input and the output gradient. Each filter value is shared across all positions, so its gradient sums one contribution from every position of every image. The data gradient, which is the parcel that travels back across the convolutional layers, needs both the filters and the output gradients. Furthermore, both the filter and the data routines need workspace memory. The convolution algorithm is chosen when the layer is created with the help of the \code{Find*} routines which pick the fastest one as described earlier in Section~\ref{sec:p1-conv-block}~\cite{nvidia_cudnn_docs}. Unlike the forward pass, where the algorithm selection is pinned to a single choice in phase 2 so it can be benchmarked, the algorithms remain unpinned in the backward pass. The buffer that stores the workspace memory is allocated in \code{main.cu} and is a shared buffer for all layers, sized to the maximum needed. Listing~\ref{lst:p1-conv-param-back} shows the three calls, and Table~\ref{tab:p1-conv-bwd-calls} summarises what each of the five backward routines reads and writes.
+The following three routine calls that compute the bias, filter, and data gradients read the same gradient at the convolution output. In theory, the bias gradient calculation is very similar to that in the fully-connected layers but sums over more axes. Because a convolution bias is added to every spatial position of the generated feature maps of every image, the \code{cudnnConvolutionBackwardBias} routine sums over $N$, $H$, and $W$. The \code{cudnnConvolutionBackwardFilter} routine needs the forward input and the output gradient. Each filter value is shared across all positions, so its gradient sums one contribution from every position of every image. The data gradient, which is the parcel that travels back across the convolutional layers, needs both the filters and the output gradients. Furthermore, both the filter and the data routines need workspace memory. The convolution algorithm is chosen when the layer is created with the help of the \code{Find*} routines which pick the fastest one as described earlier in Section~\ref{sec:p1-conv-block}~\cite{nvidia_cudnn_docs}. Unlike the forward pass, where the algorithm selection is pinned to a single choice in phase 2 so it can be benchmarked, the algorithms remain unpinned in the backward pass. The buffer that stores the workspace memory is allocated in \code{main.cu} and is a shared buffer for all layers, sized to the maximum needed. Listing~\ref{lst:p1-conv-param-back} shows the three calls, and Table~\ref{tab:p1-conv-bwd-calls} summarizes what each of the five backward routines reads and writes.
 
 \begin{lstlisting}[style=cuda, caption={The three consumers of the convolution-output gradient: bias, filter and data backward.}, label={lst:p1-conv-param-back}]
 	CHECK_CUDNN(cudnnConvolutionBackwardBias(
@@ -1058,6 +1058,8 @@ The following three routine calls that compute the bias, filter, and data gradie
 
 \begin{table}[!ht]
 	\centering
+	\caption{The five cuDNN calls of the convolutional backward, in execution order (all with $\alpha = 1$, $\beta = 0$). The two algorithms are chosen by \code{Find*} when the layer is created.}
+	\label{tab:p1-conv-bwd-calls}
 	\small
 	\begin{tabular}{llll}
 		\hline
@@ -1070,8 +1072,6 @@ The following three routine calls that compute the bias, filter, and data gradie
 		\code{ConvolutionBackwardData}   & $w$, $dy$      & \code{d\_grad\_input}     & \code{bwd\_data\_algo} \\
 		\hline
 	\end{tabular}
-	\caption{The five cuDNN calls of the convolutional backward, in execution order (all with $\alpha = 1$, $\beta = 0$). The two algorithms are chosen by \code{Find*} when the layer is created.}
-	\label{tab:p1-conv-bwd-calls}
 \end{table}
 \FloatBarrier
 
@@ -1093,7 +1093,7 @@ Similar to the forward pass, the backward pass function calls happen in \code{ma
 \end{lstlisting}
 
 % ============================================================
-\section{Initialisation and the SGD Update}
+\section{Initialization and the SGD Update}
 \label{sec:p1-init-sgd}
 
 % [WRITE: 1-2 sentences — the backward pass produces gradients; two pieces
@@ -1102,7 +1102,7 @@ Similar to the forward pass, the backward pass function calls happen in \code{ma
 After the backward pass, every parameter has a gradient value. For the network to learn, the weights must be initialized with random values, and the update step must apply the gradients to those weights.
 
 % ------------------------------------------------------------
-\subsection{He Initialisation}
+\subsection{He Initialization}
 \label{sec:p1-he-init}
 
 % [WRITE: intent -> obstacle -> resolution. Early versions used a constant
@@ -1113,7 +1113,7 @@ After the backward pass, every parameter has a gradient value. For the network t
 %  by layer. Variance scaled to fan-in \cite{glorot2010understanding}; He's
 %  factor of 2 compensates for ReLU zeroing half the outputs
 %  \cite{he2015delving}. Reference Equation~\ref{eq:p1-he}.]
-In the early stages of the network’s implementation, the constant value of $0.01$ was used for every weight. This was done initially to help with debugging the forward pass and the untrained loss. A network needs random values to learn at first because identical weights produce identical outputs and, therefore, identical gradients, so the neurons remain identical after every update and can never learn different features. The scale of randomness is critical to the network's learning behaviour. Weights that are too large cause activations to grow from layer to layer. On the other hand, if they are too small, the signal shrinks towards zero. Glorot and Bengio showed that choosing the weight variance based on the number of inputs keeps the signal roughly constant across layers~\cite{glorot2010understanding}. He et al.\ adapted this rule to ReLU networks since ReLU sets about half of layer's outputs to zero, they double the variance to compensate~\cite{he2015delving}. This thesis uses He initialization, as shown in Equation~\ref{eq:p1-he}.
+In the early stages of the network’s implementation, the constant value of $0.01$ was used for every weight. This was done initially to help with debugging the forward pass and the untrained loss. A network needs random values to learn at first because identical weights produce identical outputs and, therefore, identical gradients, so the neurons remain identical after every update and can never learn different features. The scale of randomness is critical to the network's learning behavior. Weights that are too large cause activations to grow from layer to layer. On the other hand, if they are too small, the signal shrinks towards zero. Glorot and Bengio showed that choosing the weight variance based on the number of inputs keeps the signal roughly constant across layers~\cite{glorot2010understanding}. He et al.\ adapted this rule to ReLU networks: since ReLU sets about half of a layer's outputs to zero, they double the variance to compensate~\cite{he2015delving}. This thesis uses He initialization, as shown in Equation~\ref{eq:p1-he}.
 
 \begin{equation}
 	w \sim \mathcal{N}\!\left(0,\ \sigma^2\right), \qquad \sigma^2 = \frac{2}{n_{\mathrm{in}}}
@@ -1125,7 +1125,7 @@ In the early stages of the network’s implementation, the constant value of $0.
 %  hence the square root; fan-in = in_features for FC, C*R*S for conv;
 %  biases start at zero; copied to the device once with cudaMemcpy.
 %  Reference Listing~\ref{lst:p1-he-init} and Table~\ref{tab:p1-he-init}.]
-The weights are initialized once on the host when each layer is created. The \code{he\_init} function draws weights from a Mersenne Twister generator~\cite{matsumoto1998mersenne} with a fixed seed per layer, so every run starts with the same weights. The function takes the seed as an argument, so each layer passes its own constant seed and it produces identical weights on every run. The \code{fan\_in} variable is the number of inputs summed into one output. The \code{std::normal\_distribution} takes a standard deviation (\code{stddev}) rather than a variance, which is why the code computes $\sqrt{2/n_{\mathrm{in}}}$ instead of $2/n_{\mathrm{in}}$. The generator produces raw numbers and needs a distribution to shape them into a bell curve centered on zero with the requested spread. For the fully-connected layers, the \code{fan\_in} variable is the \code{in\_features}. For convolutional layers, it is the product of input channels, kernel height, and kernel width. Layers with a larger \code{fan\_in} receive smaller initial weights, keeping their sum similar to that of the other layers. Biases start at zero, since the weights break symmetry and no similar initialization is needed. To copy the newly initialised weight values into the device memory, the same pair of \code{cudaMalloc/cudaMemcpy} functions is used, similar to the datasets. Listing~\ref{lst:p1-he-init} illustrates the helper \code{he\_init} function and Table~\ref{tab:p1-he-init} holds the \code{fan\_in}, standard deviation and seed of each layer.
+The weights are initialized once on the host when each layer is created. The \code{he\_init} function draws weights from a Mersenne Twister generator~\cite{matsumoto1998mersenne} with a fixed seed per layer, so every run starts with the same weights. The function takes the seed as an argument, so each layer passes its own constant seed and it produces identical weights on every run. The \code{fan\_in} variable is the number of inputs summed into one output. The \code{std::normal\_distribution} takes a standard deviation (\code{stddev}) rather than a variance, which is why the code computes $\sqrt{2/n_{\mathrm{in}}}$ instead of $2/n_{\mathrm{in}}$. The generator produces raw numbers and needs a distribution to shape them into a bell curve centered on zero with the requested spread. For the fully-connected layers, the \code{fan\_in} variable is the \code{in\_features}. For convolutional layers, it is the product of input channels, kernel height, and kernel width. Layers with a larger \code{fan\_in} receive smaller initial weights, keeping their sum similar to that of the other layers. Biases start at zero, since the weights break symmetry and no similar initialization is needed. To copy the newly initialized weight values into the device memory, the same pair of \code{cudaMalloc/cudaMemcpy} functions is used, similar to the datasets. Listing~\ref{lst:p1-he-init} illustrates the helper \code{he\_init} function and Table~\ref{tab:p1-he-init} holds the \code{fan\_in}, standard deviation and seed of each layer.
 
 \needspace{11\baselineskip}
 \begin{lstlisting}[style=cuda, caption={The \code{he\_init} helper: Gaussian weights with standard deviation $\sqrt{2/n_{\mathrm{in}}}$ and a fixed seed.}, label={lst:p1-he-init}]
@@ -1142,6 +1142,8 @@ The weights are initialized once on the host when each layer is created. The \co
 
 \begin{table}[!ht]
 	\centering
+	\caption{He initialization per layer. The fan-in is the number of inputs summed into one output; deeper layers with more inputs receive smaller initial weights.}
+	\label{tab:p1-he-init}
 	\begin{tabular}{lllll}
 		\hline
 		\textbf{Layer} & \textbf{Fan-in $n_{\mathrm{in}}$} & \textbf{Computed as} & \textbf{Std.\ dev.} & \textbf{Seed} \\
@@ -1154,8 +1156,6 @@ The weights are initialized once on the host when each layer is created. The \co
 		FC3   & 256  & \code{in\_features}    & 0.0884 & 6 \\
 		\hline
 	\end{tabular}
-	\caption{He initialisation per layer. The fan-in is the number of inputs summed into one output; deeper layers with more inputs receive smaller initial weights.}
-	\label{tab:p1-he-init}
 \end{table}
 \FloatBarrier
 
@@ -1228,8 +1228,8 @@ Each layer module with parameters has an \code{update\_*} function which launche
 % [WRITE: intro — a network can run without errors and still compute the
 %  wrong thing; three independent checks, each isolating a different part:
 %  the forward/loss path, the backward pass, and the full training
-%  machinery. Summarised in Table~\ref{tab:p1-verify}.]
-A program can run on a GPU without a noticeable error but still compute wrong results. Non-syntactic errors, like a transposed matrix or a wrong sign in an expression, can cause silent errors. This is why phase 1 needs to be thoroughly checked to ensure a correct baseline for phase 2. This check uses three independent processes, each isolating a different part of the implementation. The first check covers the forward pass and the loss block. The second covers the backward pass, and the third checks the training loop as a whole to ensure it works together. Table~\ref{tab:p1-verify} summarises them.
+%  machinery. Summarized in Table~\ref{tab:p1-verify}.]
+A program can run on a GPU without a noticeable error but still compute wrong results. Non-syntactic errors, like a transposed matrix or a wrong sign in an expression, can cause silent errors. This is why phase 1 needs to be thoroughly checked to ensure a correct baseline for phase 2. This check uses three independent processes, each isolating a different part of the implementation. The first check covers the forward pass and the loss block. The second covers the backward pass, and the third checks the training loop as a whole to ensure it works together. Table~\ref{tab:p1-verify} summarizes them.
 
 % ------------------------------------------------------------
 \subsection{Untrained-Loss Check}
@@ -1239,9 +1239,9 @@ A program can run on a GPU without a noticeable error but still compute wrong re
 %  image are equal, so the softmax assigns 0.1 to every class and the loss
 %  must be -ln(0.1). The measured 2.30259 matches to five decimals, which
 %  validates the forward pass, log-softmax, NLL gather and mean reduction
-%  together. With He initialisation the first batch starts slightly higher,
+%  together. With He initialization the first batch starts slightly higher,
 %  at 2.43104, as expected for random weights. Reference Equation~\ref{eq:p1-untrained}.]
-In the initial stages of the network’s implementation before the He initialisation, the same constant value was assigned to every weight. As mentioned earlier, this helped with debugging and produced ten identical logits, so the assigned probability for every class was $0.1$. Whatever the true label, the loss must equal $-\ln(0.1) = \ln 10 \approx 2.30259$, as shown in Equation~\ref{eq:p1-untrained}. The implementation result matches this value exactly to five decimals, confirming that the forward pass, the log-softmax, the NLL gather, and the mean reduction kernel work as expected. Listing~\ref{lst:p1-untrained-out} shows the output of an early pre-initialisation run confirming the correctness of the results up to this point.
+In the initial stages of the network’s implementation before the He initialization, the same constant value was assigned to every weight. As mentioned earlier, this helped with debugging and produced ten identical logits, so the assigned probability for every class was $0.1$. Whatever the true label, the loss must equal $-\ln(0.1) = \ln 10 \approx 2.30259$, as shown in Equation~\ref{eq:p1-untrained}. The implementation result matches this value exactly to five decimals, confirming that the forward pass, the log-softmax, the NLL gather, and the mean reduction kernel work as expected. Listing~\ref{lst:p1-untrained-out} shows the output of an early pre-initialization run confirming the correctness of the results up to this point.
 
 \begin{equation}
 	L_{\text{untrained}} = -\ln\!\left(\tfrac{1}{10}\right) = \ln 10 \approx 2.30259
@@ -1337,7 +1337,7 @@ The selected weight to perform the check was weight 7 of the conv1 layer with $\
 
 % [WRITE: final check — the whole loop (forward, loss, backward, update)
 %  run 1000 times on one fixed batch of 64 images. With nothing else to
-%  fit, a correct network memorises the batch and the loss falls toward
+%  fit, a correct network memorizes the batch and the loss falls toward
 %  zero: 2.43 -> 0.00506 at lr 0.01 and -> 0.000474 at lr 0.05 [CONFIRM].
 %  A failure here would point to the update or to how the pieces connect,
 %  since the gradients were already verified. Says nothing about
@@ -1365,10 +1365,12 @@ The last check involves confirming that the update step and the full training lo
 	}
 \end{lstlisting}
 
-With a learning rate of $0.01$, the loss fell from $2.43$ to $0.00506$ after 1000 steps, confirming that the network had memorised the batch. Changing the learning rate to $0.05$ reached $0.000474$ with faster descent but larger fluctuations in the early steps. Having already verified the gradients, a failure in this check would have pointed to the update step or to how the modules are connected. The check ran successfully for $1000$ iterations without the loss diverging. This test confirms that the network can learn on a batch but does not confirm generalization; it does not ensure it learns anything useful about images it has never seen. This will be confirmed on the accuracy test set, whose results are introduced in Chapter 6. Table~\ref{tab:p1-verify} lists all the checks of this section.
+With a learning rate of $0.01$, the loss fell from $2.43$ to $0.00506$ after 1000 steps, confirming that the network had memorized the batch. Changing the learning rate to $0.05$ reached $0.000474$ with faster descent but larger fluctuations in the early steps. Having already verified the gradients, a failure in this check would have pointed to the update step or to how the modules are connected. The check ran successfully for $1000$ iterations without the loss diverging. This test confirms that the network can learn on a batch but does not confirm generalization; it does not ensure it learns anything useful about images it has never seen. This will be confirmed on the accuracy test set, whose results are introduced in Chapter 6. Table~\ref{tab:p1-verify} lists all the checks of this section.
 
 \begin{table}[!ht]
 	\centering
+	\caption{The verification ledger of phase 1. Each check isolates a different part of the implementation.}
+	\label{tab:p1-verify}
 	\small
 	\begin{tabular}{lll}
 		\hline
@@ -1380,8 +1382,6 @@ With a learning rate of $0.01$, the loss fell from $2.43$ to $0.00506$ after 100
 		Overfit (1000 steps)& whole training loop             & 2.43 $\to$ 0.00506 / 0.000474 \\
 		\hline
 	\end{tabular}
-	\caption{The verification ledger of phase 1. Each check isolates a different part of the implementation.}
-	\label{tab:p1-verify}
 \end{table}
 \FloatBarrier
 
@@ -1400,6 +1400,8 @@ The training loop repeats the previously verified steps over the whole dataset. 
 
 \begin{table}[!ht]
 	\centering
+	\caption{Training configuration of the phase 1 network.}
+	\label{tab:p1-train-config}	
 	\small
 	\begin{tabular}{ll}
 		\hline
@@ -1408,15 +1410,13 @@ The training loop repeats the previously verified steps over the whole dataset. 
 		Epochs                     & 20 \\
 		Batch size $N$             & 64 \\
 		Batches per epoch          & 781 ($781 \times 64 = 49{,}984$ images) \\
-		Optimiser                  & plain mini-batch SGD, no momentum \\
+		Optimizer                  & plain mini-batch SGD, no momentum \\
 		Learning rate              & 0.01 \\
 		Data order                 & fixed, no shuffling \\
 		Test images evaluated      & 9,984 (156 batches of 64) \\
 		Convolution algorithms     & chosen by \code{Find*} (forward and backward) \\
 		\hline
 	\end{tabular}
-	\caption{Training configuration of the phase 1 network.}
-	\label{tab:p1-train-config}
 \end{table}
 
 % [WRITE: the loop structure — two nested loops: epochs outside, batches
@@ -1555,10 +1555,12 @@ The easiest way to choose a convolution algorithm is to let the cuDNN library de
 %  close. Correctness is unaffected (all algorithms compute the same
 %  convolution, up to rounding), but a baseline must mean one fixed
 %  algorithm. Reference Table~\ref{tab:p1-find}.]
-On the shared server used to implement this thesis work, letting cuDNN pick the fastest algorithm proved unreliable. The behaviour was non-deterministic, with the same binary file selecting different algorithms across runs, although one selection could persist for many consecutive runs. The shared workspace byte count also changed unpredictably across runs from $52{,}352$ to $3{,}833{,}856$ and finally to $204{,}928$, confirming the algorithm change. The most likely cause of this non-deterministic behaviour is the shared server environment, where different people running tasks at the same time add noise to the measurements. The final results do not change apart from rounding differences because, regardless of the algorithm, the same convolution is performed. A benchmark baseline, however, must always refer to the same algorithm; otherwise, a measured cuDNN time could mean a different algorithm on each run. For this reason, the forward algorithm was later fixed manually, as described below.
+On the shared server used to implement this thesis work, letting cuDNN pick the fastest algorithm proved unreliable. The behavior was non-deterministic, with the same binary file selecting different algorithms across runs, although one selection could persist for many consecutive runs. The shared workspace byte count also changed unpredictably across runs from $52{,}352$ to $3{,}833{,}856$ and finally to $204{,}928$, confirming the algorithm change. The most likely cause of this non-deterministic behavior is the shared server environment, where different people running tasks at the same time add noise to the measurements. The final results do not change apart from rounding differences because, regardless of the algorithm, the same convolution is performed. A benchmark baseline, however, must always refer to the same algorithm; otherwise, a measured cuDNN time could mean a different algorithm on each run. For this reason, the forward algorithm was later fixed manually, as described below.
 
 \begin{table}[!ht]
 	\centering
+	\caption{Algorithms returned by \code{Find*} in one run, recorded before the forward algorithm was pinned. Other runs of the same binary selected different algorithms, with shared workspace sizes of 52{,}352, 3{,}833{,}856 and 204{,}928 bytes.}
+	\label{tab:p1-find}
 	\small
 	\begin{tabular}{llll}
 		\hline
@@ -1569,8 +1571,6 @@ On the shared server used to implement this thesis work, letting cuDNN pick the 
 		Conv3 & 0 (\code{IMPLICIT\_GEMM}) & 0 (\code{ALGO\_0}) & 4 (\code{WINOGRAD}) \\
 		\hline
 	\end{tabular}
-	\caption{Algorithms returned by \code{Find*} in one run, recorded before the forward algorithm was pinned. Other runs of the same binary selected different algorithms, with shared workspace sizes of 52{,}352, 3{,}833{,}856 and 204{,}928 bytes.}
-	\label{tab:p1-find}
 \end{table}
 
 % [WRITE: resolution — the forward algorithm is pinned to
@@ -1581,7 +1581,7 @@ On the shared server used to implement this thesis work, letting cuDNN pick the 
 %  (Winograd can be faster on 3x3), which is reported separately in
 %  Chapter~\ref{ch:results}. The Find* line is kept, commented, as a record.
 %  Reference Listing~\ref{lst:p1-pin}.]
-The convolution algorithm performed for the forward pass was therefore fixed to \code{IMPLICIT\_PRECOMP\_GEMM}. This algorithm is chosen as it is the closest behaviourally to the direct convolution suggested by Lopes~\cite{lopes2026open} that phase 2 follows. This algorithm is not necessarily the fastest option, and \code{WINOGRAD}, for instance, can be faster for small filters. The differences between \code{IMPLICIT\_PRECOMP\_GEMM} and \code{WINOGRAD} on benchmarks are reported separately in Chapter~\ref{ch:results}. The original implementation with the \code{Find*} routines was kept as commented code as a record of the finding. Listing~\ref{lst:p1-pin} shows the code change from automatic selection to manual pinning.
+The convolution algorithm performed for the forward pass was therefore fixed to \code{IMPLICIT\_\allowbreak PRECOMP\_\allowbreak GEMM}. This algorithm is chosen as it is the closest behaviorally to the direct convolution suggested by Lopes~\cite{lopes2026open} that phase 2 follows. This algorithm is not necessarily the fastest option, and \code{WINOGRAD}, for instance, can be faster for small filters. The differences between \code{IMPLICIT\_PRECOMP\_GEMM} and \code{WINOGRAD} on benchmarks are reported separately in Chapter~\ref{ch:results}. The original implementation with the \code{Find*} routines was kept as commented code as a record of the finding. Listing~\ref{lst:p1-pin} shows the code change from automatic selection to manual pinning.
 
 \begin{lstlisting}[style=cuda, escapeinside={(*}{*)}, caption={Pinning the forward algorithm in \code{create\_layer}. The \code{Find*} result is kept as a comment; only the forward algorithm is fixed.}, label={lst:p1-pin}]
 	//layer.algo = perf[0].algo;    // Find* (*---*) nondeterministic, kept for reference (thesis finding)
@@ -1594,7 +1594,7 @@ The convolution algorithm performed for the forward pass was therefore fixed to 
 %  The pin was introduced at the start of phase 2, after the training run,
 %  so the reported training used Find* throughout. With the pin all layers
 %  use algorithm 1; test accuracy 67.47% vs 67.69% before (floating-point
-%  order, not a change in behaviour); full forward pass slower
+%  order, not a change in behavior); full forward pass slower
 %  (0.194 ms), because Winograd on conv2 is no longer used — an accepted
 %  cost for a stable baseline.]
-Since only the convolution in the forward pass is benchmarked, this is the only algorithm pinned with the other two backward algorithms still selected with the \code{Find*} routines selecting the algorithms, as described in Section~\ref{sec:p1-bwd-conv}. The pin was introduced at the start of phase 2, after the training run, so the training reported in this chapter used the \code{Find*} selection throughout. After pinning, all three layers use the same algorithm. A training run achieved 67.47\% test accuracy, compared with 67.69\% for the same run before pinning. This small difference can be attributed to the order of floating-point additions, not to a change in behaviour.
+Since only the convolution in the forward pass is benchmarked, this is the only algorithm that is pinned, while the two backward algorithms are still selected by the \code{Find*} routines as described in Section~\ref{sec:p1-bwd-conv}. The pin was introduced at the start of phase 2, after the training run, so the training reported in this chapter used the \code{Find*} selection throughout. After pinning, all three layers use the same algorithm. A training run achieved 67.47\% test accuracy, compared with 67.69\% for the same run before pinning. This small difference can be attributed to the order of floating-point additions, not to a change in behavior.

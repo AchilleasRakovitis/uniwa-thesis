@@ -26,8 +26,8 @@ where $  C_{\text{out}}  $ is the number of output channels (the number of filte
 The convolution operation exhibits high arithmetic intensity, meaning it performs many MAC operations per byte of data read from memory. Because the same data bytes are reused in many MAC operations, the real bottleneck is not memory or transfer bandwidth but the number of available arithmetic units (ALUs). This is what makes GPUs well-suited for convolution operations \cite{nvidia_cuda_bestpractices}.
 
 % [WRITE: data parallelism + CPU/GPU contrast — every output element is the
-%  same op on different data, independent; CPU optimises single-thread
-%  latency (caches, control), GPU optimises throughput (many ALUs, thousands
+%  same op on different data, independent; CPU optimizes single-thread
+%  latency (caches, control), GPU optimizes throughput (many ALUs, thousands
 %  of threads); CNNs match the GPU. Plant "throughput" and "SIMT".]
 The computation of convolution is highly data-parallel, meaning that the same operation is performed on different data to produce each output element, which are independent of one another. This is the main advantage of a GPU over a CPU, as the GPU has a much larger number of simpler arithmetic units designed to perform simple thread operations at once. A GPU is optimized for throughput, whereas a CPU is designed for latency, optimized to do a single-thread process faster with better memory latency and caching. So the GPU’s throughput-oriented design easily wins for an operation like convolution, and it will be discussed in more detail in the next subsection. The core differences of the GPU and the CPU are shown in Figure~\ref{fig:cpu-gpu}.
   
@@ -69,7 +69,7 @@ The computation of convolution is highly data-parallel, meaning that the same op
   		\fill[orange!20] (6.2,0.2) rectangle (11.6,1.8);
   		\node[font=\tiny] at (8.9,1.0) {Cache};
   	\end{tikzpicture}
-  	\caption{A simplified comparison of CPU and GPU chip layouts. A CPU dedicates most of its area to a large cache and control logic, with a few powerful arithmetic units (ALUs) optimised for single-thread latency. A GPU dedicates its area to a large number of smaller arithmetic units optimised for parallel throughput.}
+  	\caption{A simplified comparison of CPU and GPU chip layouts. A CPU dedicates most of its area to a large cache and control logic, with a few powerful arithmetic units (ALUs) optimized for single-thread latency. A GPU dedicates its area to a large number of smaller arithmetic units optimized for parallel throughput.}
   	\label{fig:cpu-gpu}
   \end{figure}
 
@@ -94,7 +94,7 @@ The main problem of a typical processor is that reading data from the main memor
 % [WRITE: para 2 — the GPU's opposite approach: keep many more threads
 %  resident than can run; switch to ready threads when others stall; latency
 %  is hidden, not removed. \cite{nvidia_cuda_guide}]
-The GPU is designed to follow the opposite idea. It dedicates most of its hardware to arithmetic units, which allows a large number of threads resident on the chip. It groups them into larger blocks of threads, and each block can perform separate work in parallel within sequential clock cycles, meaning that when one group of thread stalls on memory the hardware switches to another free and ready block. This allows arithmetic units to remain busy at all times hiding memory latency \cite{nvidia_cuda_guide}.
+The GPU is designed to follow the opposite idea. It dedicates most of its hardware to arithmetic units, which allows a large number of threads resident on the chip. It groups them into larger blocks of threads, and each block can perform separate work in parallel within sequential clock cycles, meaning that when one warp stalls on memory the hardware switches to another warp that is ready. This allows arithmetic units to remain busy at all times hiding memory latency \cite{nvidia_cuda_guide}.
 
 % [WRITE: para 3 — this only works with abundant independent parallelism;
 %  convolution's thousands of independent outputs provide exactly that.]
@@ -111,7 +111,7 @@ A conventional processor, such as a central processing unit (CPU), is optimized 
 % [WRITE: para 1 — the SM as the fundamental compute unit; a GPU is an
 %  array of SMs; each has its own ALUs (CUDA cores), registers, on-chip
 %  shared memory, and warp schedulers.]
-A GPU consists of many independent processing blocks called a Streaming Multiprocessor (SM). Each streaming multiprocessor contains the arithmetic units, known as CUDA cores, along with register files, fast on-chip memory, and control logic needed for scheduling instructions. These units are local to each SM, and a GPU contains multiple SMs, each located in parallel and working independently of the others, performing different work, as shown in Figure~\ref{fig:sm}.
+A GPU consists of many independent processing blocks called Streaming Multiprocessors (SMs). Each streaming multiprocessor contains the arithmetic units, known as CUDA cores, along with register files, fast on-chip memory, and control logic needed for scheduling instructions. These units are local to each SM, and a GPU contains multiple SMs, each located in parallel and working independently of the others, performing different work, as shown in Figure~\ref{fig:sm}.
 
 % [WRITE: para 2 — thread blocks are assigned to SMs; an SM runs many
 %  blocks/threads concurrently; this is the hardware that holds the resident
@@ -184,7 +184,7 @@ Within a block of threads, the hardware groups them into a warp of 32 threads an
 
 % [WRITE: para 2 — SIMT: all 32 threads issue the same instruction on
 %  different data in lockstep; contrast with SIMD briefly. \cite{nvidia_cuda_guide}]
-Each warp follows the SIMT (Single Instruction, Multiple Threads) model, meaning that the scheduler assigns one instruction to the warp, and all 32 threads work together in parallel to complete it, each on different data. This demonstrates the power of parallel computing by fetching a single instruction; 32 computations take place simultaneously on different data without accessing memory 32 times. This model closely resembles the older SIMD (Single Instruction Multiple Data) model. Still, the main improvement is that each thread has its own registers, making each thread practically independent while working together \cite{nvidia_cuda_guide}.
+Each warp follows the SIMT (Single Instruction, Multiple Threads) model, meaning that the scheduler assigns one instruction to the warp, and all 32 threads work together in parallel to complete it, each on different data. This demonstrates the power of parallel computing by fetching a single instruction; 32 computations take place simultaneously on different data without fetching the instruction 32 times. This model closely resembles the older SIMD (Single Instruction Multiple Data) model. Still, the main improvement is that each thread has its own registers, making each thread practically independent while working together \cite{nvidia_cuda_guide}.
 
 % [WRITE: para 3 — warp schedulers on the SM keep multiple warps in flight
 %  and switch between them cheaply; this is the mechanism of latency hiding
@@ -312,7 +312,7 @@ The way the data are stored in global memory is as important as the memory’s l
 % [WRITE: intro — the previous section described the hardware; this section
 %  describes how CUDA lets the programmer use it. Roadmap: kernels and the
 %  thread/block/grid hierarchy, how threads are mapped to data, shared memory
-%  and synchronisation, and tiling.]
+%  and synchronization, and tiling.]
 The previous section covered the basic hardware of a GPU, such as streaming multiprocessors and memory, and how it is organized. This section will focus on the CUDA programming model, which extends the C++ programming language with the functionality needed to control parallel computation on the GPU. The way threads are organized into grids and blocks, how a kernel launches them, how an individual thread is mapped to data, and how threads synchronize and use shared memory will all be covered in detail in this section.
 
 % ------------------------------------------------------------
@@ -329,7 +329,7 @@ The threads that are executed when a kernel is launched are organized first into
 % [WRITE: para 3 — how the hierarchy maps to hardware: a block runs on one
 %  SM, its threads split into warps; the grid's blocks are distributed across
 %  the SMs. Ties back to 3.2. Figure: grid/block/thread. \cite{nvidia_cuda_guide}]
-Each thread block is mapped entirely onto a single streaming multiprocessor. The thread blocks of a grid can be distributed across multiple streaming multiprocessors, allowing each block to perform tasks in parallel. Blocks are scheduled to these multiprocessors independently, in no particular order. This organization is illustrated on Figure~\ref{fig:grid} \cite{nvidia_cuda_guide}.
+Each thread block is mapped entirely onto a single streaming multiprocessor. The thread blocks of a grid can be distributed across multiple streaming multiprocessors, allowing each block to perform tasks in parallel. Blocks are scheduled to these multiprocessors independently, in no particular order. This organization is illustrated in Figure~\ref{fig:grid} \cite{nvidia_cuda_guide}.
   
 \begin{figure}[H]
 	\centering
@@ -520,7 +520,7 @@ Tiling directly causes a sharp increase in arithmetic intensity because a data v
 \end{figure}	
 
 % [WRITE: para 4 — tie to convolution and Phase 2: conv reuses input
-%  values heavily (neighbouring outputs share input pixels), so it tiles
+%  values heavily (neighboring outputs share input pixels), so it tiles
 %  well; this is the core technique behind the custom kernels developed
 %  later. \cite{nvidia_cuda_bestpractices}]
 Convolution is an operation that can greatly benefit from tiling, since the input image data is reused frequently. Neighboring output pixels in a feature map are computed from input image pixels that heavily overlap, so the same values are reused. Tiling loads a small region of the input data into shared memory and repeatedly uses that region until all necessary computations for the output feature map are complete. This technique is used in the custom convolution kernels developed later in this thesis \cite{nvidia_cuda_bestpractices}.
@@ -528,7 +528,7 @@ Convolution is an operation that can greatly benefit from tiling, since the inpu
 \section{cuDNN: Deep Learning Primitives}\label{sec:cudnn}
 
 % [WRITE: intro — the previous sections showed how to write kernels by
-%  hand; cuDNN is NVIDIA's library of ready-made, highly optimised deep
+%  hand; cuDNN is NVIDIA's library of ready-made, highly optimized deep
 %  learning primitives, so most programs use it instead of writing their
 %  own. This section covers what it abstracts and how it selects algorithms.]
 The previous section introduced the CUDA programming model and how a programmer can manually launch a function of code designed to run in parallel called a kernel. For deep learning and its standard operations, NVIDIA introduced a library of ready-made, highly optimized implementations. This library is cuDNN, and this section will cover the core ideas and processes it optimizes, as well as how it chooses the different algorithms available for its implementations (mainly convolution).
@@ -537,14 +537,14 @@ The previous section introduced the CUDA programming model and how a programmer 
 \subsection{What cuDNN Abstracts}
 
 % [WRITE: para 1 — cuDNN is a GPU-accelerated library of primitives for
-%  deep learning (convolution, pooling, activation, softmax, normalisation);
+%  deep learning (convolution, pooling, activation, softmax, normalization);
 %  written and tuned by NVIDIA; analogous to BLAS for linear algebra.
 %  \cite{chetlur2014cudnn}]
 Writing CUDA kernels for standard operations in a convolutional neural network can quickly become demanding and difficult to implement. For that reason, cuDNN, a GPU-accelerated library of primitives for deep neural networks, has become the standard. It contains highly optimized implementations of standard neural network operations, such as convolution for CNNs, pooling, softmax, and activation functions. It is very similar to cuBLAS, which is a GPU-accelerated library for standard linear algebra \cite{chetlur2014cudnn}.
 
 % [WRITE: para 2 — why it exists: writing fast kernels by hand is difficult
 %  and must be redone for each new GPU; a vendor library provides portable,
-%  optimised implementations so frameworks don't reimplement them.
+%  optimized implementations so frameworks don't reimplement them.
 %  \cite{chetlur2014cudnn}]
 Writing a custom CUDA kernel requires that the code be highly specific to the hardware. For that reason, every deep learning framework running on CUDA has to implement each operation again for new hardware if it changes. By using a shared library such as cuDNN, a standard implementation ensures that, for each piece of hardware, the best possible implementation is used and the same commands are followed to achieve the same result. This results in high performance with the least effort \cite{chetlur2014cudnn}.
 
@@ -561,6 +561,7 @@ In this thesis, cuDNN provides the baseline implementation of the convolutional 
 
 % ------------------------------------------------------------
 \subsection{Convolution Algorithms and Algorithm Selection}
+\label{sec:cudnn-algo-select}
 
 % [WRITE: para 1 — the same convolution can be computed several different
 %  ways; all give the same result but differ in speed and memory use;
@@ -591,7 +592,7 @@ In most cases, the best and most convenient option is to let cuDNN run and deter
 % [WRITE: intro — cuDNN handles the convolutional part; the fully-connected
 %  layers are matrix multiplications, handled by cuBLAS. This section
 %  explains GEMM and how an FC layer maps onto it.]
-In the previous section, the cuDNN library was covered, and explained how it supports standard CNN operations such as convolution and pooling. The fully connected layers that follow the convolutional ones primarily consist of matrix multiplications, and for this, NVIDIA provides a separate, older library called cuBLAS. This section will introduce the basic concepts of this library, explain how it contributes to general matrix multiplication, and show how it produces the results of a fully connected layer.
+In the previous section, the cuDNN library was covered, along with how it supports standard CNN operations such as convolution and pooling. The fully connected layers that follow the convolutional ones primarily consist of matrix multiplications, and for this, NVIDIA provides a separate, older library called cuBLAS. This section will introduce the basic concepts of this library, explain how it contributes to general matrix multiplication, and show how it produces the results of a fully connected layer.
 
 % ------------------------------------------------------------
 \subsection{General Matrix Multiplication}
@@ -612,7 +613,7 @@ In the expression shown above, $A$, $B$, and $C$ are matrices and $\alpha$ and $
   
 % [WRITE: para 3 — why GEMM runs near peak on a GPU: high arithmetic
 %  intensity (callback to 3.1) and heavy data reuse make it compute-bound,
-%  which is why it is so heavily optimised.]
+%  which is why it is so heavily optimized.]
 The general matrix multiplication (GEMM) consists of multiple multiply-accumulate (MAC) operations, which results in the high arithmetic intensity discussed at the beginning of this chapter. This means that for every element in the two matrices read from the global memory, many repeated computations are performed. This is why GPU hardware is ideal for GEMM, and the cuBLAS library can further optimize the heavy reuse of the same element across multiple computations to achieve maximum efficiency and speed.
 
 % ------------------------------------------------------------

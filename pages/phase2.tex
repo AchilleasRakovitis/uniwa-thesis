@@ -5,7 +5,7 @@
 %  three kernels of increasing reuse, each verified against the pinned baseline
 %  (Section~\ref{sec:p1-pinned}); timings are in Chapter~\ref{ch:results}.]
 % MIGHT PRODUCE ANOTHER KERNEL SO THE NUMBER MUST BE CHANGED PAY ATTENTION TO THAT WHEN THE TIME COMES
-Phase 2 of the thesis retains the entire Mini-VGG network pipeline from Phase 1 as described in Chapter 4, but replaces a single cuDNN routine with custom CUDA kernels. The routine is \code{cudnnConvolutionForward}, which handles convolution in the forward pass. Although it seems like a small change, as described in Chapter 2, convolution is the most complex and compute-heavy operation of a convolutional neural network. Three kernels are built in turn, with each adding a new level of data reuse. The kernels are: a naive direct kernel, a shared-memory tiled kernel, and a register-tiled kernel. Each kernel’s results are checked against cuDNN pinned to IMPLICIT\_PRECOMP\_GEMM. This chapter describes the implementation of Phase 2, both in logic and in code. The next chapter introduces the results and benchmarks.
+Phase 2 of the thesis retains the entire Mini-VGG network pipeline from Phase 1 as described in Chapter 4, but replaces a single cuDNN routine with custom CUDA kernels. The routine is \code{cudnnConvolution\allowbreak Forward}, which handles convolution in the forward pass. Although it seems like a small change, as described in Chapter 2, convolution is the most complex and compute-heavy operation of a convolutional neural network. Four kernels are built in turn, with each adding a new level of data reuse. The kernels are: a naive direct kernel, a shared-memory tiled kernel, a register-tiled kernel and an outer-product kernel. Each kernel’s results are checked against cuDNN pinned to IMPLICIT\_PRECOMP\_GEMM. This chapter describes the implementation of Phase 2, both in logic and in code. Chapter~\ref{ch:results} presents the results and benchmarks.
 
 \section{From cuDNN to Custom Kernels}
 \label{sec:p2-setup}
@@ -15,13 +15,13 @@ Phase 2 of the thesis retains the entire Mini-VGG network pipeline from Phase 1 
 
 % [WRITE: scope --- forward convolution only; bias, ReLU, pooling and the whole backward
 %  pass stay on cuDNN; matches Lopes, who addresses inference only~\cite{lopes2026open}.]
-Replacing only the forward convolution means that operations like bias addition, ReLU activation, max pooling, and the entire backward pass remain implemented in cuDNN. The logic follows the Lopes paper~\cite{lopes2026open}, which only designs an inference kernel and derives no backward pass. Replacing only a single operation also keeps the comparison clean, because any difference can be attributed only to the forward convolution. 
+Replacing only the forward convolution means that operations like bias addition, ReLU activation, max pooling, and the entire backward pass remain as in phase 1. The logic follows the Lopes paper~\cite{lopes2026open}, which only designs an inference kernel and derives no backward pass. Replacing only a single operation also keeps the comparison clean, because any difference can be attributed only to the forward convolution. 
 
 % [WRITE: notation --- the layer computes Eq.~\ref{eq:p2-conv}; define the dimensions
 %  N, C, H, W, K, R, S, pad and the indices n, k, p, q (output element) and c, r, s
 %  (reduction); same-padding keeps H and W; note K here = output channels, not the
 %  kernel size of Eq.~\ref{eq:conv-macs} (there C_out = K, C_in = C, kernel K = R = S).]
-Each convolutional layer receives a batch of $N$ images, each with $C$ input channels and size $H \times W$. Each layer applies $K$ filters of size $R \times S$, producing $K$ output channels. For each output feature map, one element $y$ is addressed by four indices: $n$ selects the image, $k$ selects the filter, and $p$ and $q$ select the output row and column. The output element is computed by summing over three further indices: $c$ runs over the input channels, and $r$ and $s$ run over the positions inside the filter matrix. The padding is $R / 2 = 1$ (integer division), known as same padding, so the output keeps the input $H \times W$ size, and a single pair $H$ $\mathbf{W}$ serves for both input and output. The term $p + r - pad$ is needed to center the $3 \times 3$ window on the output position, with the terms outside the image’s bounds set to zero. In the following expression~\ref{eq:p2-conv}, $K$ is the number of output channels, not the kernel size used in Equation~\ref{eq:conv-macs}.
+Each convolutional layer receives a batch of $N$ images, each with $C$ input channels and size $H \times W$. Each layer applies $K$ filters of size $R \times S$, producing $K$ output channels. For each output feature map, one element $y$ is addressed by four indices: $n$ selects the image, $k$ selects the filter, and $p$ and $q$ select the output row and column. The output element is computed by summing over three further indices: $c$ runs over the input channels, and $r$ and $s$ run over the positions inside the filter matrix. The padding is $R / 2 = 1$ (integer division), known as same padding, so the output keeps the input $H \times W$ size, and a single pair $H$, $W$ serves for both input and output. The term $p + r - pad$ is needed to center the $3 \times 3$ window on the output position, with the terms outside the image’s bounds set to zero. In the following expression~\ref{eq:p2-conv}, $K$ is the number of output channels, not the kernel size used in Equation~\ref{eq:conv-macs}.
 
 \begin{equation}
   y_{n,k,p,q} = \sum_{c=0}^{C-1} \sum_{r=0}^{R-1} \sum_{s=0}^{S-1}
@@ -33,7 +33,7 @@ Each convolutional layer receives a batch of $N$ images, each with $C$ input cha
 %  (Eq.~\ref{eq:p2-gemm}); im2col would build X' explicitly (~9x the input);
 %  Lopes keeps the matrix view only to DEFINE tiles and reads the plain input X
 %  through them~\cite{lopes2026open}; link to Section~\ref{sec:cublas-gemm-map}.]
-Having defined the symbols, the Lopes~\cite{lopes2026open} paper's logic is to rewrite Equation~\ref{eq:p2-conv} as a single matrix product by joining indices. The output channel $k$ becomes the row index; the image position $(n, p, q)$ is joined into one column index, giving $N \times H \times W$ columns; and $(c, r, s)$ is joined into one reduction index of length $C \times R \times S$. This yields the matrix multiplication in Equation~\ref{eq:p2-gemm}, where $\mathbf{W}$ holds one flattened filter per row and each column of $\mathbf{X}'$ holds the $C \times R \times S$ input values each output element needs. Building $\mathbf{X}'$ explicitly is the \code{im2col} approach that was introduced in Section~\ref{sec:cudnn-algo-select}. Because neighboring output elements share most of their input window, and each input pixel appears in up to $R \times S = 9$ columns. This means that the size of $\mathbf{X}'$ is roughly nine times larger than the input. The Lopes~\cite{lopes2026open} paper keeps the matrix view only to define the tiles, and reads the input $\mathbf{X}'$ directly from memory, applying the $r$ and $s$ shifts via index arithmetic. This process yields GEMM-style tiling without memory overhead.
+Having defined the symbols, the Lopes~\cite{lopes2026open} paper's logic is to rewrite Equation~\ref{eq:p2-conv} as a single matrix product by joining indices. The output channel $k$ becomes the row index; the image position $(n, p, q)$ is joined into one column index, giving $N \times H \times W$ columns; and $(c, r, s)$ is joined into one reduction index of length $C \times R \times S$. This yields the matrix multiplication in Equation~\ref{eq:p2-gemm}, where $\mathbf{W}$ holds one flattened filter per row and each column of $\mathbf{X}'$ holds the $C \times R \times S$ input values each output element needs. Building $\mathbf{X}'$ explicitly is the \code{im2col} approach that was introduced in Section~\ref{sec:cudnn-algo-select}. Because neighboring output elements share most of their input window, each input pixel appears in up to $R \times S = 9$ columns. This means that the size of $\mathbf{X}'$ is roughly nine times larger than the input. The Lopes~\cite{lopes2026open} paper keeps the matrix view only to define the tiles, and reads the input $\mathbf{X}'$ directly from memory, applying the $r$ and $s$ shifts via index arithmetic. This process yields GEMM-style tiling without memory overhead.
 
 \begin{equation}
   \mathbf{Y} = \mathbf{W}\mathbf{X}', \qquad
@@ -78,7 +78,7 @@ The paper does not pick them by trial and error; instead, it derives them from t
   \node[impl] at (7.4,4) {not implemented};
   \node[done] (t1) at (0,3) {T1 \;(parallel)};
   \node[desc] at (1.5,3) {thread block; tile staged in shared memory};
-  \node[impl] at (7.4,3) {Section~\ref{sec:p2-tiled}};
+  \node[impl] at (7.4,3) {Sections~\ref{sec:p2-tiled}, \ref{sec:p2-outer}};
   \node[todo] (t2) at (0,2) {T2 \;(serial)};
   \node[desc] at (1.5,2) {warp middle loop; enlarges T1};
   \node[impl] at (7.4,2) {not implemented};
@@ -87,7 +87,7 @@ The paper does not pick them by trial and error; instead, it derives them from t
   \node[impl] at (7.4,1) {not designed explicitly};
   \node[done] (t4) at (0,0) {T4 \;(serial)};
   \node[desc] at (1.5,0) {one thread; small convolution held in registers};
-  \node[impl] at (7.4,0) {Section~\ref{sec:p2-regtiled}};
+  \node[impl] at (7.4,0) {Sections~\ref{sec:p2-regtiled}, \ref{sec:p2-outer}};
   \draw[->, thick] (-1.6,0) -- node[left, font=\small, align=center]{each level\\expands\\the one\\below} (-1.6,4);
   \node[font=\small, anchor=west] at (-1.6,-0.9)
     {All tile sizes equal to one: the naive kernel (Section~\ref{sec:p2-naive}).};
@@ -135,6 +135,7 @@ enum ConvImpl{
     CONV_NAIVE,
     CONV_TILED,
     CONV_REGTILED,
+    CONV_OUTER,
     CONV_CUDNN_WINO,    // benchmark-only reference: cuDNN WINOGRAD (fused)
     CONV_CUDNN_WINO_NONFUSED,   // benchmark-only reference: cuDNN WINOGRAD_NONFUSED
     //REST
@@ -173,6 +174,9 @@ enum ConvImpl{
     case CONV_REGTILED:
         launch_conv_regtiled(d_input, layer.d_filter, d_out, d);
         break;
+    case CONV_OUTER:
+    	launch_conv_outer(d_input, layer.d_filter, d_out, d);
+    	break;
     default:
         break;
     }
@@ -185,11 +189,11 @@ enum ConvImpl{
 %  diff < 1e-3; tolerance because float addition is not associative; the routines of
 %  the other two kernels are identical apart from names; Winograd entries are timing
 %  references only and not verified; results in Table~\ref{tab:p2-resources}.]
-Each kernel has its own verification function. This function is in \code{conv\_kernel} file and is named \code{verify*}, with the name of the kernel appended. The first part of the function follows the same pattern as the phase 1 code in Chapter~\ref{ch:phase1}. More specifically, it allocates two private device buffers, and it runs the \code{cudnnConvolutionForward} routine with the pinned algorithm into one buffer and the custom kernel into the other. Finally, it copies both results back to the host. The training pipeline is never touched because the buffers are private. The new code, shown in Listing~\ref{lst:p2-verify}, compares the results. It walks over every output element and records three things. First is the largest absolute difference and the index where it occurs; second is the largest relative difference; and finally, the number of elements above the $ 10^ {- 3} $ threshold. The index is kept for debugging purposes because a low index points to the padding, whereas an interior one points to the addressing. 
+Each kernel has its own verification function. This function is in the \code{conv\_kernel} file and is named \code{verify*}, with the name of the kernel appended. The first part of the function follows the same pattern as the phase 1 code in Chapter~\ref{ch:phase1}. More specifically, it allocates two private device buffers, and it runs the \code{cudnnConvolutionForward} routine with the pinned algorithm into one buffer and the custom kernel into the other. Finally, it copies both results back to the host. The training pipeline is never touched because the buffers are private. The new code, shown in Listing~\ref{lst:p2-verify}, compares the results. It walks over every output element and records three things. First is the largest absolute difference and the index where it occurs; second is the largest relative difference; and finally, the number of elements above the $ 10^ {- 3} $ threshold. The index is kept for debugging purposes because a low index points to the padding, whereas an interior one points to the addressing. 
 
 A custom kernel is considered correct if the largest absolute difference is below $10^{-3}$. Exact equality is not required, since floating-point addition is not associative and a kernel summing in a different order can change the last bits. The functions for the tiled, register-tiled and the outer-product kernels are identical apart from the names. The two Winograd entries are not verified in phase 2 and are timing references only. Table~\ref{tab:p2-resources} collects the results for all kernels.
 
-\begin{lstlisting}[style=cuda, caption={Output comparison in \code{verify\_conv\_naive} (\code{src/conv\_kernels.cu}). The verification routines of the tiled and register-tiled kernels are identical apart from buffer and kernel names.}, label={lst:p2-verify}]
+\begin{lstlisting}[style=cuda, caption={Output comparison in \code{verify\_conv\_naive} (\code{src/conv\_kernels.cu}). The verification routines of the other three kernels are identical apart from buffer and kernel names.}, label={lst:p2-verify}]
     const float threshold = 1e-3f;
     float max_abs = 0.0f;
     float max_rel = 0.0f;
@@ -227,7 +231,7 @@ A custom kernel is considered correct if the largest absolute difference is belo
 %  first-principles derivation; degenerate case of the hierarchy (all tiles = 1,
 %  Figure~\ref{fig:p2-tiles}); role: known-correct reference and lower bound that
 %  every later kernel is compared against.]
-The first kernel, the naive version, implements Equation~\ref{eq:p2-conv} directly. It does not follow the Lopes paper~\cite{lopes2026open}, whose implementation starts from the fully tiled form; instead, it is the degenerate case of the hierarchy in Figure~\ref{fig:p2-tiles}, in which every tile has size one. The logic is derived from first principles as the simplest correct kernel. In this kernel, no reuse occurs at any level. Moreover, every operand comes from global memory. This kernel serves as the first reference; after verification, all later kernels are compared against it.
+The first kernel, the naive version, implements Equation~\ref{eq:p2-conv} directly. It does not follow the Lopes paper~\cite{lopes2026open}, whose implementation starts from the fully tiled form; instead, it is the degenerate case of the hierarchy in Figure~\ref{fig:p2-tiles}, in which every tile has size one. The logic is derived from first principles as the simplest correct kernel. In this kernel, no reuse occurs at any level. Moreover, every operand comes from global memory. This kernel serves as the first and simplest custom implementation; like all later kernels, it is verified against the pinned cuDNN algorithm.
 
 % [WRITE: thread mapping --- outputs independent -> one thread per (n,k,p,q); reduction
 %  (c,r,s) dependent -> serial loop in one register, one store per thread; output is 4D
@@ -327,11 +331,11 @@ L3 & $8 \times 8$   & 1 & 1 & 4{,}096 & 75\% \\
 % [WRITE: why slow --- 33 registers, no shared memory, no spills (ptxas, sm_75);
 %  every MAC loads one input and one weight from global memory: 2 FLOP per 8 bytes
 %  = 0.25 FLOP/byte, far below the TITAN RTX balance of ~24 FLOP/byte (16.3 TFLOP/s /
-%  672 GB/s), so memory-bound~\cite{williams2009roofline}; neighbouring outputs share
+%  672 GB/s), so memory-bound~\cite{williams2009roofline}; neighboring outputs share
 %  6 of 9 inputs, read again by every thread; accesses already coalesced (q on x), so
 %  the problem is volume, not pattern --- what Sections~\ref{sec:p2-tiled}
 %  and~\ref{sec:p2-regtiled} attack.]
-The kernel uses 33 registers, no shared memory, and no spills. Its main weakness is memory traffic: for every multiply-add, it loads only one input and one weight from global memory. This makes for two floating-point operations per eight bytes, or $0.25$ FLOP per byte. The TITAN RTX used in this thesis can perform about 24 FLOPs for every byte read from memory.This means the kernel is memory-bound meaning that its arithmetic units mostly wait for data~\cite{williams2009roofline}. The waste is geometric since neighboring outputs share six of the nine input values of their window, yet every thread reads them again. Consecutive threads already read consecutive $q$ values, so the accesses are coalesced. The main problem is the traffic volume, not its pattern. Reducing that volume is the goal of the next two kernels.  
+The kernel uses 33 registers, no shared memory, and no spills. Its main weakness is memory traffic: for every multiply-add, it loads only one input and one weight from global memory. This makes for two floating-point operations per eight bytes, or $0.25$ FLOP per byte. The TITAN RTX used in this thesis can perform about 24 FLOPs for every byte read from memory. This means the kernel is memory-bound, meaning that its arithmetic units mostly wait for data~\cite{williams2009roofline}. The waste is geometric since neighboring outputs share six of the nine input values of their window, yet every thread reads them again. Consecutive threads already read consecutive $q$ values, so the accesses are coalesced. The main problem is the traffic volume, not its pattern. Reducing that volume is the goal of the next two kernels.  
 
 \section{Shared-Memory Tiled Kernel}
 \label{sec:p2-tiled}
@@ -383,7 +387,7 @@ one-pixel halo around it, giving an $18 \times 18$ region loaded per channel.}
 %  tile) and an image name (can be -1 in the halo); image = out_start - pad + local;
 %  grid-stride loop: 256 threads fill 324 cells, the first 68 load two; out-of-image
 %  cells written as 0, so padding is handled once, at load time.]
-Each block needs to copy its input region into an $18 \times 18$ shared-memory tile. Every cell of this tile can be identified in two ways. The first is by its row and column inside the tile, stored in \code{local\_row} and \code{local\_col}, which range from 0 to 17, and by its row and column in the input image, stored in \code{ih} and \code{iw}, which indicate where its value is read from. The bridge is the \code{out\_row\_start} and \code{out\_col\_start} variables, which mark where the block's outputs start in the image. So \code{ih} is calculated as \code{ih = out\_row\_start - pad + local\_row}, and the same applies to the columns. For the block at the top border, this gives $ih = -1$, which is a non-existent row whose cells are filled with zeroes; this is how the padding is handled once, during the copy. Because the tile has 324 cells but the block has only 256 threads, some threads (the first 68) fill two tile cells.
+Each block needs to copy its input region into an $18 \times 18$ shared-memory tile. Every cell of this tile can be identified in two ways. The first is by its row and column inside the tile, stored in \code{local\_row} and \code{local\_col}, which range from 0 to 17.The second is by its row and column in the input image, stored in \code{ih} and \code{iw}, which indicate where its value is read from. The bridge is the \code{out\_row\_start} and \code{out\_col\_start} variables, which mark where the block's outputs start in the image. So \code{ih} is calculated as \code{ih = out\_row\_start - pad + local\_row}, and the same applies to the columns. For the block at the top border, this gives $ih = -1$, which is a non-existent row whose cells are filled with zeroes; this is how the padding is handled once, during the copy. Because the tile has 324 cells but the block has only 256 threads, some threads (the first 68) fill two tile cells.
 
 % [WRITE: one channel at a time --- all channels at once at layer 3 would need
 %  18*18*32*4 = 41,472 B (about 40.5 KiB), almost twice the 21.3 KiB budget of
@@ -401,7 +405,11 @@ The synchronization is performed with \code{\_\_syncthreads()}. Since the same b
 % [WRITE: clean read --- shared index (threadIdx.y + r, threadIdx.x + s): the +pad of the
 %  halo and the -pad of the filter offset cancel; the inner loop needs no bounds check,
 %  unlike the naive kernel (Listing~\ref{lst:p2-tiled}).]
-In the loop responsible for the computing, each thread reads from the shared memory with \code{tile[(threadIdx.y + r) * TILED\_SH + (threadIdx.x + s)]}  with no bounds check. The halo occupies the tile's zero row and column, so each thread’s output pixel sits one position further in at \code{(threadIdx.y + 1, threadIdx.x + 1)}; this is the $+\mathit{pad}$ indexing.  Because the $3 \times 3$ filter window is centered on that output pixel, the kernel must read one row and one column earlier, at $(r-1,\ s-1)$. This is $-\mathit{pad}$, so the two cancel out, leaving the \code{threadIdx + (r, s)} indexing. The bounds guard is not needed because the smallest possible index is zero and the largest is $15 + 2 = 17$, always inside the tile. The positions outside the image lie in the halo and already hold zero from the load, so the image-border check runs only in the load, once per tile cell.
+In the loop responsible for the computing, each thread reads from the shared memory with no bounds check, using the index 
+\begin{center}
+\code{tile[(threadIdx.y + r) * TILED\_SH + (threadIdx.x + s)]}
+\end{center}
+\noindent The halo occupies the tile's zero row and column, so each thread’s output pixel sits one position further in at \code{(threadIdx.y + 1, threadIdx.x + 1)}; this is the $+\mathit{pad}$ indexing.  Because the $3 \times 3$ filter window is centered on that output pixel, the kernel must read one row and one column earlier, at $(r-1,\ s-1)$. This is $-\mathit{pad}$, so the two cancel out, leaving the \code{threadIdx + (r, s)} indexing. The bounds guard is not needed because the smallest possible index is zero and the largest is $15 + 2 = 17$, always inside the tile. The positions outside the image lie in the halo and already hold zero from the load, so the image-border check runs only in the load, once per tile cell.
 
 \begin{lstlisting}[style=cuda, caption={The shared-memory tiled kernel (\code{src/conv\_kernels.cu}).}, label={lst:p2-tiled}]
 __global__ void conv_forward_tiled_kernel(const float* __restrict__ input, const float* __restrict__ filter,
@@ -527,7 +535,7 @@ Since the block and the thread no longer cover the same area, two positions are 
 % [WRITE: compute --- one 3x3 loop, four accumulators; the weight is read once per (r,s)
 %  and used for all four outputs, so weight loads per output fall by 4x; the four shared
 %  reads are offset by +0/+1 and need no bounds check, same cancellation as
-%  Section~\ref{sec:p2-tiled}; in the compiled code (SASS) the two neighbouring reads of
+%  Section~\ref{sec:p2-tiled}; in the compiled code (SASS) the two neighboring reads of
 %  each row are merged into one 64-bit shared load (LDS.64): 2 loads per (r,s) instead
 %  of 4; reuse of inputs across filter positions appears only in unrolled paths for
 %  longer filters, because R and S are run-time values --- Lopes uses compile-time sizes
@@ -641,11 +649,11 @@ void launch_conv_regtiled(const float* d_input, const float* d_filter, float* d_
 %  Section~\ref{sec:p2-model}; all three kernels match cuDNN exactly (max abs diff 0)
 %  on all 1,835,008 output elements of the three layers; timings in
 %  Chapter~\ref{ch:results}.]
-The register count rises from $61$ to $64$ for this kernel compared to the previous one. The shared memory used is $4{,}624$ bytes, and no spills occur, meaning the extra reuse costs practically nothing in resources and stays comfortably within the budgets of Section~\ref{sec:p2-model}. Table~\ref{tab:p2-resources} collects the three kernels information up to this point.
+The register count rises from $61$ to $64$ for this kernel compared to the previous one. The shared memory used is $4{,}624$ bytes, and no spills occur, meaning the extra reuse costs practically nothing in resources and stays comfortably within the budgets of Section~\ref{sec:p2-model}. Table~\ref{tab:p2-resources} collects the resources and verification results of all four kernels, including the outer-product kernel of Section~\ref{sec:p2-outer}.
 
 \begin{table}[!ht]
 \centering
-\caption{Resources (\code{ptxas}, \code{sm\_75}) and verification of the three kernels. Verification covers all
+\caption[Resources and verification of the four custom kernels.]{Resources (\code{ptxas}, \code{sm\_75}) and verification of the four custom kernels. Verification covers all
 three layers, 1{,}835{,}008 output elements in total, against cuDNN pinned to IMPLICIT\_PRECOMP\_GEMM.}
 \label{tab:p2-resources}
 \begin{tabular}{lccccc}
@@ -655,6 +663,7 @@ Kernel & Level & Registers & Shared memory & Spills & Max abs diff \\
 Naive          & ---    & 33 & 0 B           & 0 & 0.0 \\
 Tiled          & T1     & 61 & 1{,}296 B     & 0 & 0.0 \\
 Register-tiled & T1+T4  & 64 & 4{,}624 B     & 0 & 0.0 \\
+Outer-product  & T1+T4  & 64 & 1{,}600 B     & 0 & 0.0 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -669,7 +678,7 @@ Register-tiled & T1+T4  & 64 & 4{,}624 B     & 0 & 0.0 \\
 %  this kernel sizes both the thread tile and the block tile with the rule of
 %  Lopes~\cite{lopes2026open} instead of choosing them by hand; still the T1 and T4
 %  levels of Figure~\ref{fig:p2-tiles}.]
-The earlier kernels have some limitations and problems that this kernel aims to improve to achieve better performance. First, every multiply-add operation still needs only its own value from shared memory, so shared memory, not the arithmetic units, sets the speed. Second, the block tile has a fixed size, so most threads stay idle on smaller layers. The outer-product kernel covered in the section fixes both by following Lopes~\cite{lopes2026open}. In this kernel, tile sizes follow a rule rather than being picked by hand, while still using the same two levels as before: a block tile in shared memory (T1) and a thread tile in registers (T4).
+The earlier kernels have some limitations and problems that this kernel aims to improve to achieve better performance. First, every multiply-add operation still needs only its own value from shared memory, so shared memory, not the arithmetic units, sets the speed. Second, the block tile has a fixed size, so most threads stay idle on smaller layers. The outer-product kernel covered in this section fixes both by following Lopes~\cite{lopes2026open}. In this kernel, tile sizes follow a rule rather than being picked by hand, while still using the same two levels as before: a block tile in shared memory (T1) and a thread tile in registers (T4).
 
 \subsection{Arithmetic Intensity and Tile Sizing}
 \label{sec:p2-outer-ai}
@@ -680,7 +689,7 @@ The earlier kernels have some limitations and problems that this kernel aims to 
 %  A_I >= A_G (Eq.~\ref{eq:p2-ai})~\cite{lopes2026open}; Lopes's GPUs: 128/32 = 4;
 %  Turing: 64 FP32 units per SM~\cite{nvidia_turing_whitepaper}, so A_G = 64/32 = 2;
 %  tiled and register-tiled kernels: one shared value per multiply-add, A_I = 1 < 2.]
-$A_I$ is the arithmetic intensity, which is how many multiply-adds the kernel does for every value it reads from shared memory. $A_G$ is what the hardware needs, meaning how many multiply-adds an SM can issue per clock, divided by how many values shared memory can deliver per clock ( 32, one per bank). Lopes~\cite{lopes2026open} compares those two numbers and aims for $A_I \geq A_G$. When $A_I$ reaches $A_G$, shared memory keeps up, and the arithmetic units set the speed. For Lopes~\cite{lopes2026open}, the GPU used in his paper issues 128 multiply-adds per clock, so $A_G$ is 4. The TITAN RTX has 64 FP32 cores per SM~\cite{nvidia_turing_whitepaper}, so here $A_G$ = 64 / 32 = 2. Since the tiled and register-tiled kernels read one shared value per multiply-add, their $A_I$ is 1, half of what the GPU needs to keep its arithmetic units busy.
+$A_I$ is the arithmetic intensity, which is how many multiply-adds the kernel does for every value it reads from shared memory. $A_G$ is what the hardware needs, meaning how many multiply-adds an SM can issue per clock, divided by how many values shared memory can deliver per clock (32, one per bank). Lopes~\cite{lopes2026open} compares those two numbers and aims for $A_I \geq A_G$. When $A_I$ reaches $A_G$, shared memory keeps up, and the arithmetic units set the speed. For Lopes~\cite{lopes2026open}, the GPU used in his paper issues 128 multiply-adds per clock, so $A_G$ is 4. The TITAN RTX has 64 FP32 cores per SM~\cite{nvidia_turing_whitepaper}, so here $A_G$ = 64 / 32 = 2. Since the tiled and register-tiled kernels read one shared value per multiply-add, their $A_I$ is 1, half of what the GPU needs to keep its arithmetic units busy.
 
 \begin{equation}
   A_I = \frac{\text{multiply-adds}}{\text{values read from shared memory}}

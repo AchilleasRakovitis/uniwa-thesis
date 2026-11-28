@@ -42,7 +42,7 @@ This section covers the main findings of the thesis:
 	%  positions removed idle threads and, with AI = 2 = AG, explains the
 	%  outer-product result (Section~\ref{sec:r-util}).] 
 	\item 
-	The key takeaway is that the tile must fit the layer. Square spatial tiles of a fixed size left up to $94$\% of the threads idle. The fix is to tile over output channels and positions, which removes idle threads entirely, combined with an arithmetic intensity that matches the GPU's AG value. The outer-product kernel does both, which is why it is by far the fastest of the four kernels (Section~\ref{sec:r-util}).
+	The key takeaway is that the tile must fit the layer. Square spatial tiles of a fixed size left up to $94$\% of the threads idle. The fix is to tile over output channels and positions, which removes idle threads entirely, combined with an arithmetic intensity that matches the GPU's $A_G$ value. The outer-product kernel does both, which is why it is by far the fastest of the four kernels (Section~\ref{sec:r-util}).
 	% [WRITE item 3: shared-memory tiling alone did not beat the naive kernel
 	%  on Turing, likely because the L1 cache already provides much of the
 	%  reuse (Section~\ref{sec:r-tiled-naive}).]
@@ -75,10 +75,10 @@ The implementation meets several limitations along the way. The results come fro
 The outer-product kernel, although it is the last implemented in this thesis, covers only part of Lopes's design~\cite{lopes2026open}. Several of his techniques, such as vector loads (float4), which move four values per instruction instead of one, are still missing. Furthermore, staging several input channels per barrier pair would reduce the number of synchronizations. The T0 split with per-tile mutexes and the warp-level tile levels would add further layers to this hierarchy. Each of these techniques targets reducing a cost that the current best kernel still pays.
 
 % [WRITE: compile-time sizes. Filter and tile sizes are run-time values, so
-%  the compiler cannot fully unroll the 3x3 loop or keep neighbouring
+%  the compiler cannot fully unroll the 3x3 loop or keep neighboring
 %  inputs in registers (Chapter~\ref{ch:phase2}). Template parameters would
 %  allow both.]
-In the first three implemented custom kernels, the filter and tile sizes are passed as ordinary run-time values. This is not ideal for timing performance because the compiler does not know them when it builds the kernel, so it cannot fully unroll the $3 \times 3$ loop or decide to keep neighboring values in registers for more reuse, as the SASS inspection in Chapter~\ref{ch:phase2} showed. Making these sizes template parameters would allow both and likely improve performance further. The outer-product kernel already fixes them at compile time, but only for $3 \times 3$ filters; template parameters would extend this to other sizes.
+In the first three implemented custom kernels, the filter size is passed as an ordinary run-time value. This is not ideal for timing performance because the compiler does not know it when it builds the kernel, so it cannot fully unroll the $3 \times 3$ loop or decide to keep neighboring values in registers for more reuse, as the SASS inspection in Chapter~\ref{ch:phase2} showed. Making the filter size a template parameter would allow both and likely improve performance further. The outer-product kernel already fixes it at compile time, but only for $3 \times 3$ filters; template parameters would extend this to other sizes.
 
 % [WRITE: generalization. A sweep over VGG and ResNet layer shapes, which
 %  would test whether Winograd overtakes the outer-product kernel at large

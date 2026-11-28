@@ -1,4 +1,5 @@
 \chapter{Convolutional Neural Networks}
+\label{ch:cnn}
 
 % ============================================================
 \section{Neural Network Fundamentals}
@@ -221,7 +222,7 @@ The need for the $z$ output to be passed through a non-linear activation has alr
 % [WRITE: sigmoid — squashes input to (0,1); historically common;
 %  formula; problem: saturates for large |z|, gradients vanish, slows
 %  training in deep nets.]
-Sigmoid (Equation~\ref{eq:sigmoid}): Historically, this is the most commonly used activation function. It squashes any real input into the (0, 1) range, producing a probability-like output. Its drawback is that for large positive or negative $z$ values, the curve saturates to 0 or 1, producing near-zero slopes. This means that learning stalls, which is why the sigmoid is poor for deep networks.
+Sigmoid (Equation~\ref{eq:sigmoid}): Historically, this was the most commonly used activation function. It squashes any real input into the (0, 1) range, producing a probability-like output. Its drawback is that for large positive or negative $z$ values, the curve saturates to 0 or 1, producing near-zero slopes. This means that learning stalls, which is why the sigmoid is poor for deep networks.
 
 \begin{equation}
 	\label{eq:sigmoid}
@@ -390,7 +391,7 @@ The core idea that significantly reduces the parameter count is weight sharing. 
 %  product) at each position to produce the feature map. Technically
 %  it is cross-correlation in most deep learning frameworks, but the
 %  term convolution is used by convention.]
-Convolution is the operation that slides a filter, or kernel, across the input image. At each location, it takes the dot product between the filter weights and the small local patch of input pixels the filter currently processes. This operation computes the feature map, the collection of all the single pixel values after convolution. It is called convolution by convention because the kernel is not flipped at the start, unlike in a true mathematical convolution; instead, cross-correlation is used, since flipping the kernel is irrelevant and adds no real value.
+Convolution is the operation that slides a filter, or kernel, across the input image. At each location, it takes the dot product between the filter weights and the small local patch of input pixels the filter currently processes. This operation computes the feature map, the collection of all the single pixel values after convolution. It is called convolution by convention, even though the kernel is not flipped at the start, unlike in a true mathematical convolution; instead, cross-correlation is used, since flipping the kernel is irrelevant and adds no real value.
 
 % [WRITE: describe the sliding computation — at each position, the
 %  filter overlaps a local patch; multiply each filter weight by the
@@ -463,7 +464,7 @@ Convolution is the core and most important idea of Convolutional Neural Networks
 % ------------------------------------------------------------
 \subsection{Convolution Hyperparameters}
 
-% [WRITE: intro — the convolution's behaviour is controlled by a few
+% [WRITE: intro — the convolution's behavior is controlled by a few
 %  hyperparameters set by the designer (not learned): kernel size,
 %  stride, and padding. They determine the output feature map size.]
  The size of the feature map is determined by some fixed parameters that are not learned. Instead, they are values selected by the network’s designer. Some of them are the stride, the filter (kernel) size, and padding.
@@ -560,7 +561,7 @@ Padding is the process of adding extra pixels, usually with the value zero, to t
 
 % [WRITE: intro to the output-size formula — given all three, the
 %  output spatial size is determined by a formula.]
-Knowing these hyperparameter values--- the kernel size, stride, and padding--- the output feature map’s spatial dimensions can be computed by this formula \cite{goodfellow2016deep}: 
+Knowing these hyperparameter values---the kernel size, stride, and padding---the output feature map’s spatial dimensions can be computed by this formula \cite{goodfellow2016deep}: 
 
 \begin{equation}
 	\label{eq:convout}
@@ -634,7 +635,7 @@ The most common pooling method is max pooling, where a small window is placed ov
 			\node at (0.5,0.5) {4}; \node at (1.5,0.5) {8};
 		\end{scope}
 	\end{tikzpicture}
-	\caption{Max pooling with a $2\times2$ window and stride 2. Each coloured $2\times2$ region of the input is reduced to a single value, the maximum within that region, halving each spatial dimension.}
+	\caption{Max pooling with a $2\times2$ window and stride 2. Each colored $2\times2$ region of the input is reduced to a single value, the maximum within that region, halving each spatial dimension.}
 	\label{fig:maxpool}
 \end{figure}
 
@@ -722,13 +723,13 @@ After the last convolution-pooling block, the resulting feature maps are flatten
 % [WRITE: define softmax — converts a vector of class scores into
 %  probabilities that sum to 1; z_i the score for class i, denominator
 %  sums over all classes. Ref Equation~\ref{eq:softmax}.]
-where $z_i$ is the logit (raw value) for class $i$ produced by the last fully-connected layer. The denominator sums the exponentials of each $z_i$ over all classes $j$, normalizing the result into a valid probability. The sum of all outputs should add to one. The exponential is used to amplify the result and produce more confident probabilities for large logits. 
+where $z_i$ is the logit (raw value) for class $i$ produced by the last fully-connected layer. The denominator sums the exponentials of each  over $z_j$ classes $j$, normalizing the result into a valid probability. The sum of all outputs should add to one. The exponential is used to amplify the result and produce more confident probabilities for large logits. 
 
 % [WRITE: closing — this conv/pool → flatten → FC → softmax structure is
 %  the standard CNN template; the network in this thesis (Mini-VGG on
 %  CIFAR-10) follows it. Forward-ref: specific architectures next / the
 %  implementation chapters.]
-The structure described above, with convolutional layers paired with pooling in front, followed by fully connected layers leading to a softmax for classification, is standard practice for modern convolutional neural networks. Every network differs in its hyperparameter values and depth, but all follow this principle. This thesis’s network also follows this practice and, more specifically, the Mini-VGG architecture described alongside other well-known standard architectures in the next subsection.
+The structure described above, with convolutional layers paired with pooling in front, followed by fully connected layers leading to a softmax for classification, is standard practice for modern convolutional neural networks. Every network differs in its hyperparameter values and depth, but all follow this principle. This thesis’s network also follows this practice and, more specifically, the Mini-VGG architecture described alongside other well-known standard architectures at the end of this chapter.
 
 % ------------------------------------------------------------
 \subsection{The Loss Function}
@@ -754,12 +755,12 @@ For classification tasks, the most common loss function is cross-entropy, which 
 %  otherwise, i.e. one-hot), p_i the predicted probability for class i,
 %  L the loss. Note for one-hot labels this reduces to -log(p) of the
 %  correct class = negative log-likelihood. Ref Equation~\ref{eq:crossentropy}.]
-where $y_i$ is the true label distribution, meaning it has the value of $1$ for the correct class and $0$ for the rest, $p_i$ is the predicted probability of class $i$ and $L$ is the loss value calculated. By $y_i$ being zero for all the classes except for the correct one every term vanishes except the correct class one. The whole loss calculation expression becomes $L = -\log(p_{\text{correct}})$, so the calculated value is the negative log of how likely is that the network made the correct prediction for the desired class. 
+where $y_i$ is the true label distribution, meaning it has the value of $1$ for the correct class and $0$ for the rest, $p_i$ is the predicted probability of class $i$ and $L$ is the loss value calculated. By $y_i$ being zero for all the classes except for the correct one every term vanishes except the correct class one. The whole loss calculation expression becomes $L = -\log(p_{\text{correct}})$, so the calculated value is the negative log of how likely it is that the network made the correct prediction for the desired class. 
 
 % [WRITE: closing — the loss gives a single number measuring the error;
 %  training aims to minimize it, which is the subject of the next
 %  subsection. Mention this thesis uses log-softmax + NLL.]
-The loss function computes a single number that the goal is to minimize. This value represents the network's performance, and the overall goal is to achieve a low average loss across the whole dataset. The loss decreases with training, as the network's weights are adjusted to minimize it. The present thesis work uses a log-softmax plus negative log-likelihood (NLL) combination, which improves the stability of the output values. Training is done using back-propagation and gradient descent, which will be discussed in detail in the end of this chapter.
+The loss function computes a single number that the goal is to minimize. This value represents the network's performance, and the overall goal is to achieve a low average loss across the whole dataset. The loss decreases with training, as the network's weights are adjusted to minimize it. The present thesis work uses a log-softmax plus negative log-likelihood (NLL) combination, which improves the stability of the output values. Training is done using back-propagation and gradient descent, which will be discussed in detail at the end of this chapter.
 
 % ------------------------------------------------------------
 \subsection{Training: Backpropagation and Gradient Descent}
@@ -792,7 +793,7 @@ where $w$ is a single weight being updated, $\eta$ is the learning rate and $\fr
 %  using the chain rule, reusing intermediate results. This is the
 %  "backward pass", as opposed to the forward pass. Note: this thesis's
 %  network computes the backward pass through cuDNN. \cite{rumelhart1986learning}]
-Gradient descent requires the partial derivative $\frac{\partial L}{\partial w}$ for every weight in the network, and a standard convolutional neural network can have millions of weights, making independent computation for each practically infeasible due to the high cost. Backpropagation uses the chain rule from calculus to compute how much each weight contributed to the final error. Starting from the last step of the forward pass, which is the loss, it propagates the error back layer by layer, mirroring the forward pass but backward. It is easier and cheaper to compute because the intermediate results from each layer are reused and do not need to be recomputed. Back-propagation is performed in this thesis’s network using built-in routines of the cuDNN library \cite{chetlur2014cudnn}, similarly to the forward pass, which also uses forward pass routines of the same library discussed in the next chapter. Forward and backward pass are shown in Figure~\ref{fig:backprop}.
+Gradient descent requires the partial derivative $\frac{\partial L}{\partial w}$ for every weight in the network, and a standard convolutional neural network can have millions of weights, making independent computation for each practically infeasible due to the high cost. Backpropagation uses the chain rule from calculus to compute how much each weight contributed to the final error. Starting from the last step of the forward pass, which is the loss, it propagates the error back layer by layer, mirroring the forward pass but backward. It is easier and cheaper to compute because the intermediate results from each layer are reused and do not need to be recomputed. Back-propagation is performed in this thesis’s network using built-in routines of the cuDNN and cuBLAS libraries \cite{chetlur2014cudnn}, similarly to the forward pass, which also uses forward pass routines of the same library discussed in Chapter~\ref{ch:cuda}. Forward and backward pass are shown in Figure~\ref{fig:backprop}.
 
 \begin{figure}[H]
 	\centering
@@ -836,7 +837,7 @@ Stochastic gradient descent (SGD) is the practice of using a small random subset
 %  (backprop) computes gradients, gradient descent updates weights;
 %  repeated over many batches, the network learns. Bridge to the
 %  architectures survey OR keep brief.]
-In closing this chapter, a convolutional neural network performs a set of mathematical operations to achieve the desired level of accuracy. The forward pass takes the input at the input layer and forwards it through the network. The softmax produces a prediction, and a loss function measures the error of the network based on this prediction. Backpropagation computes the gradients that then flow backward, mirroring the forward pass, and gradient descent updates the weights. This process is repeated across many batches of input examples until the best possible accuracy is reached.
+In summary, a convolutional neural network performs a set of mathematical operations to achieve the desired level of accuracy. The forward pass takes the input at the input layer and forwards it through the network. The softmax produces a prediction, and a loss function measures the error of the network based on this prediction. Backpropagation computes the gradients that then flow backward, mirroring the forward pass, and gradient descent updates the weights. This process is repeated across many batches of input examples until the best possible accuracy is reached.
 
 % ------------------------------------------------------------
 \subsection{Notable CNN Architectures}
@@ -854,7 +855,7 @@ LeNet is the first successfully implemented convolutional neural network and the
 % [WRITE: AlexNet — 2012, won ImageNet by a large margin and sparked the
 %  deep-learning boom; much deeper than LeNet, used ReLU and GPUs.
 %  \cite{krizhevsky2012imagenet}]
-AlexNet \cite{krizhevsky2017imagenet} was the first implementation to introduce ReLU activations and GPU training, both of which are widely used in this thesis’s implementation. It won the 2012 ImageNet competition, renewing interest in deep learning. 
+AlexNet \cite{krizhevsky2017imagenet} was the network that popularized ReLU activations and GPU training, both of which are widely used in this thesis’s implementation. It won the 2012 ImageNet competition, renewing interest in deep learning. 
 
 % [WRITE: VGG — showed that stacking small 3x3 filters in depth is
 %  effective; simple, uniform design; this thesis's Mini-VGG is based on
@@ -869,4 +870,4 @@ ResNet \cite{he2016deep} was the first network idea to implement the concept of 
 % [WRITE: closing — these architectures show a trend of increasing depth
 %  and better design; the network in this thesis adopts the VGG-style
 %  3x3 approach. Bridge toward the implementation / next chapter.]
-The above core architectures contributed to the field of deep learning by steadily improving the quality and speed of training and learning, as well as final accuracy. This thesis primarily follows the VGG architecture because it is a well-balanced combination of simplicity and effectiveness. These advancements in deep learning lead to higher demand for compute and increasing overall costs, with the convolution part being the most computationally heavy. This need for compute motivated the use of GPUs, leveraging their highly parallel architecture making them ideal for training and testing. The next chapter will cover the theory of CUDA, a GPU parallel computing platform, and its specialized libraries such as cuDNN and cuBLAS.
+The above core architectures contributed to the field of deep learning by steadily improving the quality and speed of training and learning, as well as final accuracy. This thesis primarily follows the VGG architecture because it is a well-balanced combination of simplicity and effectiveness. These advancements in deep learning led to higher demand for compute and increasing overall costs, with the convolution part being the most computationally heavy. This need for compute motivated the use of GPUs, leveraging their highly parallel architecture making them ideal for training and testing. Chapter~\ref{ch:cuda} covers the theory of CUDA, a GPU parallel computing platform, and its specialized libraries such as cuDNN and cuBLAS.

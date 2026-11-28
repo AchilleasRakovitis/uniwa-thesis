@@ -33,7 +33,11 @@
 	\vspace{0.3cm}
 	% χώρος για υπογραφή: είτε \includegraphics[width=4cm]{signature}
 	% (εικόνα στο figures/), είτε κενό για ψηφιακή υπογραφή στο PDF
-	\vspace*{2.5cm}
+	\ifsigned
+		\includegraphics[width=4cm]{signature.png}\par
+	\else
+		\vspace{1.5cm}\par
+	\fi
 	Αχιλλέας Ρακοβίτης\\
 	Αθήνα, Οκτώβριος 2026
 \end{flushright}
